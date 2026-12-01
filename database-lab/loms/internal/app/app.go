@@ -104,9 +104,25 @@ func Run(ctx context.Context, cfg config.Config) error {
 		return fmt.Errorf("listen on port %s: %w", cfg.GRPC.Port, err)
 	}
 
-	// Запускаем фоновый worker для outbox
-	outboxWorker := worker.NewOutboxWorker(outboxRepo, notifierClient, 2*time.Second, 10)
-	go outboxWorker.Start(ctx)
+	// Запускаем фоновые worker'ы для outbox. Параметры берутся из конфигурации:
+	// один медленный worker превращался в очередь, и свежие уведомления о
+	// заказах не успевали дойти до Telegram в окне ожидания тестов.
+	workers := cfg.Outbox.Workers
+	if workers < 1 {
+		workers = 1
+	}
+	batchSize := cfg.Outbox.BatchSize
+	if batchSize < 1 {
+		batchSize = 1
+	}
+	fetchPeriod := cfg.Outbox.FetchPeriod
+	if fetchPeriod <= 0 {
+		fetchPeriod = 2 * time.Second
+	}
+	for range workers {
+		outboxWorker := worker.NewOutboxWorker(outboxRepo, notifierClient, fetchPeriod, batchSize)
+		go outboxWorker.Start(ctx)
+	}
 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- server.Serve(listener) }()

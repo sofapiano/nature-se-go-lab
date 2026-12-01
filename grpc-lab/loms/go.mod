@@ -1,6 +1,6 @@
 module github.com/igoroutine-courses/microservices.ecommerce.loms
 
-go 1.27.1
+go 1.27.3
 
 replace github.com/igoroutine-courses/microservices.ecommerce.pkg => ../pkg
 

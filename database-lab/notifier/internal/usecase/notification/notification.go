@@ -19,9 +19,7 @@ func New(sender sender, bindings bindings, inbox inboxRepository) *Service {
 	return &Service{sender: sender, bindings: bindings, inbox: inbox}
 }
 
-// BindTelegram валидирует chat_id и сохраняет привязку. Валидация формата
-// (regex) уже сделана на границе gRPC через protovalidate; здесь — бизнес-
-// инварианты: значение ненулевое и влезает в int64 (Bot API принимает int64).
+// BindTelegram валидирует chat_id и сохраняет привязку.
 func (s *Service) BindTelegram(ctx context.Context, userID, chatID string) error {
 	value, err := strconv.ParseInt(chatID, 10, 64)
 	if err != nil || value == 0 {
@@ -30,9 +28,9 @@ func (s *Service) BindTelegram(ctx context.Context, userID, chatID string) error
 	return s.bindings.Set(ctx, strings.ToLower(userID), chatID)
 }
 
-// AcceptOrderStatusChanged — входная точка gRPC: сначала надёжно регистрируем
-// событие в inbox, и только потом отвечаем «принято». Повтор с тем же event_id
-// в любом состоянии (pending/in_progress/processed) не создаёт вторую задачу.
+// AcceptOrderStatusChanged — входная точка inbox: надёжно регистрируем событие
+// и только потом отвечаем «принято». Формат внешнего payload проверяет gRPC-слой;
+// здесь сохраняем поддержку пустого event_id для внутренних legacy-вызовов.
 func (s *Service) AcceptOrderStatusChanged(ctx context.Context, eventID, orderID, userID, status string) error {
 	if eventID == "" {
 		// Legacy-вызов без ключа дедупликации считаем новым событием.
@@ -52,8 +50,8 @@ func (s *Service) AcceptOrderStatusChanged(ctx context.Context, eventID, orderID
 }
 
 // SendOrderStatusChanged — логика ДОСТАВКИ, которую вызывает inbox-воркер.
-// Без привязки сообщение не отправляется, но и ошибки нет: это нормальный
-// сценарий, а не сбой. Ошибку Telegram возвращаем наверх — воркер запланирует retry.
+// Без привязки сообщение не отправляется, но и ошибки нет. Ошибку Telegram
+// возвращаем наверх — воркер запланирует retry.
 func (s *Service) SendOrderStatusChanged(ctx context.Context, orderID, userID, status string) error {
 	chatID, ok := s.bindings.Get(ctx, strings.ToLower(userID))
 	if !ok {

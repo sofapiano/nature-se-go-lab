@@ -30,7 +30,6 @@ dist/
 /.golangci.yaml
 /easyp.yaml
 /easyp.lock
-/resources/img/logo.png
 
 /docker-compose*.yml
 /docker-compose*.yaml

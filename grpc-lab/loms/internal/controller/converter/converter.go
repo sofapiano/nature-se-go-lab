@@ -12,7 +12,7 @@ import (
 
 const (
 	// DefaultPageSize — размер страницы, если клиент не передал limit.
-	DefaultPageSize = 50
+	DefaultPageSize = 20
 	// MaxPageSize — верхняя граница; те же 100 зашиты в правилах валидации proto.
 	MaxPageSize = 100
 )

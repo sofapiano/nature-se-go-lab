@@ -185,7 +185,6 @@ func (s *Service) PayOrder(ctx context.Context, orderID string) error {
 			externalID = entity.NewUUIDv7()
 			now := timeNow()
 			o.Payments = append(o.Payments, entity.PaymentSummary{
-				PaymentID:   entity.NewUUIDv7(),
 				ExternalID:  externalID,
 				AmountMinor: uint64(o.TotalAmountMinor),
 				Currency:    o.Currency,
@@ -228,18 +227,44 @@ func (s *Service) PayOrder(ctx context.Context, orderID string) error {
 		return err // Заказ остаётся в payment_pending, следующий вызов попробует снова
 	}
 
-	// Фаза 3: Новая транзакция для сохранения результата
-	return s.transactor.WithTx(ctx, func(txCtx context.Context) error {
-		currentOrder, err := s.orders.Get(txCtx, orderID)
-		if err != nil {
-			return err
+	// Фаза 3: Новая транзакция для сохранения результата. Отказ биллинга —
+	// ожидаемый исход, поэтому он коммитится, а ошибка отдаётся после commit.
+	var declined bool
+	err = s.transactor.WithTx(ctx, func(txCtx context.Context) error {
+		currentOrder, getErr := s.orders.Get(txCtx, orderID)
+		if getErr != nil {
+			return getErr
 		}
-		return s.applyPaymentResult(txCtx, currentOrder, resp)
+		var applyErr error
+		declined, applyErr = s.applyPaymentResult(txCtx, currentOrder, resp)
+		return applyErr
 	})
+	if err != nil {
+		return err
+	}
+	if declined {
+		return fmt.Errorf("%w: payment declined", entity.ErrDeclined)
+	}
+	return nil
 }
 
 // applyPaymentResult фиксирует финальный статус платежа и переводит заказ.
-func (s *Service) applyPaymentResult(ctx context.Context, o entity.Order, resp entity.PaymentSummary) error {
+// Возвращает true, если платеж отклонён: вызывающий обязан вернуть ErrDeclined
+// уже после успешного коммита транзакции.
+func (s *Service) applyPaymentResult(ctx context.Context, o entity.Order, resp entity.PaymentSummary) (bool, error) {
+	// Параллельные вызовы PayOrder могут одновременно дождаться биллинга с
+	// одним и тем же external_id. Первый коммитит результат, остальные должны
+	// только вернуть публичный ответ, не добавляя повторные записи в историю.
+	for _, p := range o.Payments {
+		if p.ExternalID != resp.ExternalID || p.Status != resp.Status {
+			continue
+		}
+		if resp.Status == entity.PaymentStatusDeclined {
+			return true, nil
+		}
+		return false, nil
+	}
+
 	var found bool
 	for i := range o.Payments {
 		if o.Payments[i].ExternalID == resp.ExternalID {
@@ -266,14 +291,14 @@ func (s *Service) applyPaymentResult(ctx context.Context, o entity.Order, resp e
 			EventType: "order_status_changed",
 			OrderID:   o.OrderID,
 			UserID:    o.UserID,
-			Status:    string(o.Status),
+			Status:    o.Status.NotificationStatus(),
 			Payload:   fmt.Sprintf(`{"order_id": "%s", "status": "%s", "payment_status": "%s"}`, o.OrderID, o.Status, resp.Status),
 		}
 		if err := s.outbox.Save(ctx, outboxEvent); err != nil {
-			return fmt.Errorf("save outbox event: %w", err)
+			return false, fmt.Errorf("save outbox event: %w", err)
 		}
 
-		return nil
+		return false, nil
 
 	case entity.PaymentStatusDeclined:
 		if countDeclined(o.Payments) >= entity.MaxDeclinedAttempts {
@@ -289,11 +314,11 @@ func (s *Service) applyPaymentResult(ctx context.Context, o entity.Order, resp e
 				EventType: "order_status_changed",
 				OrderID:   o.OrderID,
 				UserID:    o.UserID,
-				Status:    string(o.Status),
+				Status:    o.Status.NotificationStatus(),
 				Payload:   fmt.Sprintf(`{"order_id": "%s", "status": "%s", "payment_status": "%s"}`, o.OrderID, o.Status, resp.Status),
 			}
 			if err := s.outbox.Save(ctx, outboxEvent); err != nil {
-				return fmt.Errorf("save outbox event: %w", err)
+				return false, fmt.Errorf("save outbox event: %w", err)
 			}
 		} else {
 			o.Status = entity.StatusAwaitingPayment
@@ -306,17 +331,17 @@ func (s *Service) applyPaymentResult(ctx context.Context, o entity.Order, resp e
 				EventType: "order_status_changed",
 				OrderID:   o.OrderID,
 				UserID:    o.UserID,
-				Status:    string(o.Status),
+				Status:    o.Status.NotificationStatus(),
 				Payload:   fmt.Sprintf(`{"order_id": "%s", "status": "%s", "payment_status": "%s"}`, o.OrderID, o.Status, resp.Status),
 			}
 			if err := s.outbox.Save(ctx, outboxEvent); err != nil {
-				return fmt.Errorf("save outbox event: %w", err)
+				return false, fmt.Errorf("save outbox event: %w", err)
 			}
 		}
-		return fmt.Errorf("%w: payment declined", entity.ErrDeclined)
+		return true, nil
 
 	default:
-		return status.Error(codes.Internal, "unexpected payment status")
+		return false, status.Error(codes.Internal, "unexpected payment status")
 	}
 }
 

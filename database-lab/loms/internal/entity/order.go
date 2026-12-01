@@ -2,6 +2,7 @@ package entity
 
 import (
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -37,6 +38,25 @@ const (
 	StatusCancelled       OrderStatus = "ORDER_STATUS_CANCELLED"
 	StatusFailed          OrderStatus = "ORDER_STATUS_FAILED"
 )
+
+// NotificationStatus — представление статуса в inbox/outbox и уведомлениях.
+// В API используется proto-имя, а контракт уведомлений ожидает краткое имя.
+func (s OrderStatus) NotificationStatus() string {
+	switch s {
+	case StatusAwaitingPayment:
+		return "awaiting_payment"
+	case StatusPaymentPending:
+		return "payment_pending"
+	case StatusPaid:
+		return "paid"
+	case StatusCancelled:
+		return "cancelled"
+	case StatusFailed:
+		return "failed"
+	default:
+		return strings.ToLower(string(s))
+	}
+}
 
 const (
 	CurrencyRUB = "RUB"

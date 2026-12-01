@@ -23,6 +23,13 @@ func NewPostgres(pool *pgxpool.Pool) *postgresRepository {
 func (r *postgresRepository) Get(ctx context.Context, orderID string) (entity.Order, error) {
 	exec := db.GetExecutor(ctx, r.pool)
 
+	// Внутри транзакции сериализуем чтение заказа по order_id: иначе
+	// параллельные pay/cancel прочитают STATUS_AWAITING_PAYMENT одновременно
+	// и каждый применит изменение, только первый должен выиграть.
+	if _, ok := db.TxFromContext(ctx); ok {
+		_, _ = exec.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('loms_order:' || $1))`, orderID)
+	}
+
 	var o entity.Order
 	err := exec.QueryRow(ctx, `
 		SELECT order_id, user_id, status, total_amount_minor, currency, created_at, updated_at
@@ -36,27 +43,37 @@ func (r *postgresRepository) Get(ctx context.Context, orderID string) (entity.Or
 		return entity.Order{}, fmt.Errorf("get order: %w", err)
 	}
 
-	// Позиции
+	if err := loadOrderDetails(ctx, exec, &o); err != nil {
+		return entity.Order{}, err
+	}
+
+	return o, nil
+}
+
+// loadOrderDetails подгружает позиции, платежи и историю одинаково для Get
+// и ListByUser, чтобы оба метода возвращали полные заказы.
+func loadOrderDetails(ctx context.Context, exec db.Executor, o *entity.Order) error {
+	orderID := o.OrderID
+
 	rows, err := exec.Query(ctx, `SELECT sku, count, name, price_minor FROM loms.order_items WHERE order_id = $1`, orderID)
 	if err != nil {
-		return entity.Order{}, fmt.Errorf("get order items: %w", err)
+		return fmt.Errorf("get order items: %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var item entity.Item
 		if scanErr := rows.Scan(&item.SKU, &item.Count, &item.Name, &item.Price); scanErr != nil {
-			return entity.Order{}, fmt.Errorf("scan order item: %w", err)
+			return fmt.Errorf("scan order item: %w", err)
 		}
 		o.Items = append(o.Items, item)
 	}
 
-	// Платежи
 	pRows, err := exec.Query(ctx, `
 		SELECT payment_id, external_id, amount_minor, currency, status, antifraud_risk_score, antifraud_model_version, antifraud_decline_reason
 		FROM loms.payments WHERE order_id = $1
 	`, orderID)
 	if err != nil {
-		return entity.Order{}, fmt.Errorf("get payments: %w", err)
+		return fmt.Errorf("get payments: %w", err)
 	}
 	defer pRows.Close()
 	for pRows.Next() {
@@ -65,7 +82,12 @@ func (r *postgresRepository) Get(ctx context.Context, orderID string) (entity.Or
 		var modelVersion, declineReason *string
 		scanErr := pRows.Scan(&p.PaymentID, &p.ExternalID, &p.AmountMinor, &p.Currency, &p.Status, &riskScore, &modelVersion, &declineReason)
 		if scanErr != nil {
-			return entity.Order{}, fmt.Errorf("scan payment: %w", err)
+			return fmt.Errorf("scan payment: %w", err)
+		}
+		// Внутренний ключ pending-платежа равен external_id; наружу отдаём пустой
+		// PaymentID, пока биллинг не вернёт настоящий идентификатор.
+		if p.Status == entity.PaymentStatusPending && p.PaymentID == p.ExternalID {
+			p.PaymentID = ""
 		}
 		if riskScore != nil {
 			p.Antifraud = &entity.Antifraud{RiskScore: *riskScore, ModelVersion: *modelVersion, DeclineReason: *declineReason}
@@ -73,25 +95,31 @@ func (r *postgresRepository) Get(ctx context.Context, orderID string) (entity.Or
 		o.Payments = append(o.Payments, p)
 	}
 
-	// История
 	hRows, err := exec.Query(ctx, `SELECT status, occurred_at FROM loms.order_status_history WHERE order_id = $1 ORDER BY occurred_at ASC`, orderID)
 	if err != nil {
-		return entity.Order{}, fmt.Errorf("get history: %w", err)
+		return fmt.Errorf("get history: %w", err)
 	}
 	defer hRows.Close()
 	for hRows.Next() {
 		var h entity.Transition
 		if err := hRows.Scan(&h.Status, &h.OccurredAt); err != nil {
-			return entity.Order{}, fmt.Errorf("scan history: %w", err)
+			return fmt.Errorf("scan history: %w", err)
 		}
 		o.History = append(o.History, h)
 	}
 
-	return o, nil
+	return nil
 }
 
 func (r *postgresRepository) GetRequest(ctx context.Context, requestID string) (entity.OrderRequest, bool) {
 	exec := db.GetExecutor(ctx, r.pool)
+
+	// Сериализуем проверку и последующую вставку по request_id на уровне БД:
+	// два инстанса LOMS могут одновременно не найти заказ и упереться в
+	// уникальный индекс orders_request_id_key. Блокировка живёт до конца
+	// транзакции, поэтому второй вызов дождётся коммита первого и увидит
+	// уже существующий заказ.
+	_, _ = exec.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('loms_order_request:' || $1))`, requestID)
 
 	var req entity.OrderRequest
 	err := exec.QueryRow(ctx, `SELECT request_id, user_id, order_id FROM loms.orders WHERE request_id = $1`, requestID).
@@ -162,6 +190,13 @@ func (r *postgresRepository) Update(ctx context.Context, order entity.Order) {
 			declineReason = &p.Antifraud.DeclineReason
 		}
 
+		// Do ответа биллинга публичный PaymentID пустой, но PRIMARY KEY не может
+		// быть пустым: используем уникальный external_id как внутренний ключ.
+		dbPaymentID := p.PaymentID
+		if dbPaymentID == "" {
+			dbPaymentID = p.ExternalID
+		}
+
 		_, _ = exec.Exec(ctx, `
 			INSERT INTO loms.payments (payment_id, order_id, external_id, amount_minor, currency, status, antifraud_risk_score, antifraud_model_version, antifraud_decline_reason)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -169,7 +204,7 @@ func (r *postgresRepository) Update(ctx context.Context, order entity.Order) {
 			SET payment_id = EXCLUDED.payment_id, status = EXCLUDED.status, antifraud_risk_score = EXCLUDED.antifraud_risk_score,
 			    antifraud_model_version = EXCLUDED.antifraud_model_version, antifraud_decline_reason = EXCLUDED.antifraud_decline_reason,
 			    updated_at = CURRENT_TIMESTAMP
-		`, p.PaymentID, order.OrderID, p.ExternalID, p.AmountMinor, p.Currency, p.Status, riskScore, modelVersion, declineReason)
+		`, dbPaymentID, order.OrderID, p.ExternalID, p.AmountMinor, p.Currency, p.Status, riskScore, modelVersion, declineReason)
 	}
 
 	if len(order.History) > 0 {
@@ -200,6 +235,16 @@ func (r *postgresRepository) ListByUser(ctx context.Context, userID, afterOrderI
 			return nil, fmt.Errorf("scan order: %w", err)
 		}
 		orders = append(orders, o)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list orders: %w", err)
+	}
+	rows.Close()
+
+	for i := range orders {
+		if err := loadOrderDetails(ctx, exec, &orders[i]); err != nil {
+			return nil, err
+		}
 	}
 	return orders, nil
 }

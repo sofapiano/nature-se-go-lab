@@ -13,6 +13,7 @@ type (
 		Set(ctx context.Context, sku string, count uint64) error
 		// Receive применяет поступление один раз по operation_id (см. реализацию).
 		Receive(ctx context.Context, receipt entity.StockReceipt) error
+		GetReceipt(ctx context.Context, operationID string) (entity.StockReceipt, bool)
 	}
 
 	productsRepository interface {
@@ -64,6 +65,15 @@ func (s *service) Receive(ctx context.Context, receipt entity.StockReceipt) erro
 		return fmt.Errorf("%w: operation_id is required", entity.ErrInvalid)
 	case receipt.Count < 1 || receipt.Count > entity.MaxStock:
 		return fmt.Errorf("%w: count must be in [1, %d]", entity.ErrInvalid, entity.MaxStock)
+	}
+
+	// Идемпотентность раньше предусловий: занятый ключ разрешается по истории
+	// операции и не зависит от текущего каталога (повтор/конфликт важнее NotFound).
+	if previous, done := s.stocks.GetReceipt(ctx, receipt.OperationID); done {
+		if previous != receipt {
+			return fmt.Errorf("operation %s was already used with different data: %w", receipt.OperationID, entity.ErrConflict)
+		}
+		return nil
 	}
 
 	if _, err := s.products.Get(ctx, receipt.SKU); err != nil {

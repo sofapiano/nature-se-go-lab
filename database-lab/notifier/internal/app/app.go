@@ -54,6 +54,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	if err != nil {
 		return fmt.Errorf("create validation interceptor: %w", err)
 	}
+	notificationValidation := interceptor.NotificationValidation()
 
 	telegramClient := telegram.New(cfg.Telegram.BaseURL, cfg.Telegram.Token, &http.Client{
 		Timeout: telegramTimeout,
@@ -62,9 +63,10 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	repo := binding.NewPostgres(pool)
 	inboxRepo := inboxrepo.NewPostgres(pool)
 	svc := notificationusecase.New(telegramClient, repo, inboxRepo)
-	ctrl := notificationcontroller.New(svc)
+	intake := newNotificationIntake(svc, repo, inboxRepo)
+	ctrl := notificationcontroller.New(intake)
 
-	server := grpc.NewServer(grpc.ChainUnaryInterceptor(validation))
+	server := grpc.NewServer(grpc.ChainUnaryInterceptor(validation, notificationValidation))
 	notifierpb.RegisterNotifierServer(server, ctrl)
 
 	healthSrv := health.NewServer()

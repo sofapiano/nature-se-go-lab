@@ -28,6 +28,8 @@ func newCtx(t *testing.T) (context.Context, pgxmock.PgxPoolIface) {
 
 func TestPostgresGet_NotFound(t *testing.T) {
 	ctx, mock := newCtx(t)
+	mock.ExpectExec("SELECT pg_advisory_xact_lock").WithArgs("o-1").
+		WillReturnResult(pgxmock.NewResult("SELECT", 0))
 	mock.ExpectQuery("SELECT order_id, user_id, status").
 		WithArgs("o-1").
 		WillReturnError(pgx.ErrNoRows)
@@ -39,6 +41,8 @@ func TestPostgresGet_NotFound(t *testing.T) {
 
 func TestPostgresGet_QueryError(t *testing.T) {
 	ctx, mock := newCtx(t)
+	mock.ExpectExec("SELECT pg_advisory_xact_lock").WithArgs("o-1").
+		WillReturnResult(pgxmock.NewResult("SELECT", 0))
 	mock.ExpectQuery("SELECT order_id, user_id, status").
 		WithArgs("o-1").
 		WillReturnError(errors.New("db down"))
@@ -50,6 +54,8 @@ func TestPostgresGet_QueryError(t *testing.T) {
 
 func TestPostgresGet_Full(t *testing.T) {
 	ctx, mock := newCtx(t)
+	mock.ExpectExec("SELECT pg_advisory_xact_lock").WithArgs("o-1").
+		WillReturnResult(pgxmock.NewResult("SELECT", 0))
 	mock.ExpectQuery("SELECT order_id, user_id, status").WithArgs("o-1").
 		WillReturnRows(pgxmock.NewRows(
 			[]string{"order_id", "user_id", "status", "total_amount_minor", "currency", "created_at", "updated_at"}).
@@ -81,6 +87,8 @@ func TestPostgresGet_Full(t *testing.T) {
 
 func TestPostgresGet_PaymentWithAntifraud(t *testing.T) {
 	ctx, mock := newCtx(t)
+	mock.ExpectExec("SELECT pg_advisory_xact_lock").WithArgs("o-1").
+		WillReturnResult(pgxmock.NewResult("SELECT", 0))
 	mock.ExpectQuery("SELECT order_id, user_id, status").WithArgs("o-1").
 		WillReturnRows(pgxmock.NewRows(
 			[]string{"order_id", "user_id", "status", "total_amount_minor", "currency", "created_at", "updated_at"}).
@@ -104,6 +112,8 @@ func TestPostgresGet_PaymentWithAntifraud(t *testing.T) {
 
 func TestPostgresGetRequest_NotFound(t *testing.T) {
 	ctx, mock := newCtx(t)
+	mock.ExpectExec("SELECT pg_advisory_xact_lock").WithArgs("r-1").
+		WillReturnResult(pgxmock.NewResult("SELECT", 0))
 	mock.ExpectQuery("SELECT request_id, user_id, order_id FROM loms.orders").
 		WithArgs("r-1").
 		WillReturnError(pgx.ErrNoRows)
@@ -115,6 +125,8 @@ func TestPostgresGetRequest_NotFound(t *testing.T) {
 
 func TestPostgresGetRequest_Found(t *testing.T) {
 	ctx, mock := newCtx(t)
+	mock.ExpectExec("SELECT pg_advisory_xact_lock").WithArgs("r-1").
+		WillReturnResult(pgxmock.NewResult("SELECT", 0))
 	mock.ExpectQuery("SELECT request_id, user_id, order_id FROM loms.orders").WithArgs("r-1").
 		WillReturnRows(pgxmock.NewRows([]string{"request_id", "user_id", "order_id"}).
 			AddRow("r-1", "u-1", "o-1"))
@@ -191,11 +203,36 @@ func TestPostgresListByUser(t *testing.T) {
 			AddRow("o-1", "u-1", "ORDER_STATUS_PAID", 100, "RUB", pgTime, pgTime).
 			AddRow("o-2", "u-1", "ORDER_STATUS_PAID", 200, "RUB", pgTime, pgTime))
 
+	expectOrderDetails(mock, "o-1", true)
+	expectOrderDetails(mock, "o-2", false)
+
 	orders, err := NewPostgres(nil).ListByUser(ctx, "u-1", "", 3)
 	require.NoError(t, err)
 	require.Len(t, orders, 2)
 	require.Equal(t, "o-1", orders[0].OrderID)
+	require.Len(t, orders[0].Items, 1)
+	require.Len(t, orders[0].History, 1)
+	require.Empty(t, orders[1].Items)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func expectOrderDetails(mock pgxmock.PgxPoolIface, orderID string, filled bool) {
+	items := pgxmock.NewRows([]string{"sku", "count", "name", "price_minor"})
+	if filled {
+		items.AddRow("SKU-1", 1, "Widget", 100)
+	}
+	mock.ExpectQuery("SELECT sku, count, name, price_minor FROM loms.order_items").WithArgs(orderID).WillReturnRows(items)
+
+	payments := pgxmock.NewRows([]string{
+		"payment_id", "external_id", "amount_minor", "currency", "status",
+		"antifraud_risk_score", "antifraud_model_version", "antifraud_decline_reason"})
+	mock.ExpectQuery("SELECT payment_id, external_id, amount_minor").WithArgs(orderID).WillReturnRows(payments)
+
+	history := pgxmock.NewRows([]string{"status", "occurred_at"})
+	if filled {
+		history.AddRow("ORDER_STATUS_AWAITING_PAYMENT", pgTime)
+	}
+	mock.ExpectQuery("SELECT status, occurred_at FROM loms.order_status_history").WithArgs(orderID).WillReturnRows(history)
 }
 
 func TestPostgresListByUser_QueryError(t *testing.T) {

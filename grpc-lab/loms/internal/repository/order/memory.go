@@ -40,7 +40,7 @@ func (r *repository) Get(_ context.Context, orderID string) (entity.Order, error
 	if !ok {
 		return entity.Order{}, fmt.Errorf("order %q: %w", orderID, entity.ErrNotFound)
 	}
-	return o, nil
+	return cloneOrder(o), nil
 }
 
 // GetRequest возвращает сохранённый ключ идемпотентности этого пользователя.
@@ -58,11 +58,11 @@ func (r *repository) Save(_ context.Context, order entity.Order, requestID strin
 	r.mx.Lock()
 	defer r.mx.Unlock()
 
-	r.orders[order.OrderID] = order
+	r.orders[order.OrderID] = cloneOrder(order)
 	r.requests[requestKey{userID: order.UserID, requestID: requestID}] = entity.OrderRequest{
 		RequestID: requestID,
 		UserID:    order.UserID,
-		Items:     items,
+		Items:     slices.Clone(items),
 		OrderID:   order.OrderID,
 	}
 }
@@ -73,7 +73,7 @@ func (r *repository) Update(_ context.Context, order entity.Order) {
 	r.mx.Lock()
 	defer r.mx.Unlock()
 
-	r.orders[order.OrderID] = order
+	r.orders[order.OrderID] = cloneOrder(order)
 }
 
 // ListByUser возвращает заказы пользователя, отсортированные по order_id,
@@ -91,7 +91,7 @@ func (r *repository) ListByUser(_ context.Context, userID, afterOrderID string, 
 		if afterOrderID != "" && o.OrderID <= afterOrderID {
 			continue
 		}
-		result = append(result, o)
+		result = append(result, cloneOrder(o))
 	}
 
 	slices.SortFunc(result, func(a, b entity.Order) int {
@@ -102,4 +102,14 @@ func (r *repository) ListByUser(_ context.Context, userID, afterOrderID string, 
 		result = result[:limit]
 	}
 	return result, nil
+}
+
+// cloneOrder отдаёт заказ с независимыми копиями изменяемых срезов.
+// Репозиторий не делит backing array с вызывающим: иначе запись в payments
+// под stateMx гоняется с сериализацией GET/list, которая stateMx не берёт.
+func cloneOrder(o entity.Order) entity.Order {
+	o.Items = slices.Clone(o.Items)
+	o.Payments = slices.Clone(o.Payments)
+	o.History = slices.Clone(o.History)
+	return o
 }

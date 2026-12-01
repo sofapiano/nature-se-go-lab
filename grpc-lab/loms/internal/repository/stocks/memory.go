@@ -112,3 +112,12 @@ func (r *repository) Release(_ context.Context, items []entity.Item) error {
 	}
 	return nil
 }
+
+// GetReceipt возвращает уже применённое поступление по ключу идемпотентности.
+func (r *repository) GetReceipt(_ context.Context, operationID string) (entity.StockReceipt, bool) {
+	r.mx.RLock()
+	defer r.mx.RUnlock()
+
+	receipt, ok := r.receipts[operationID]
+	return receipt, ok
+}

@@ -20,8 +20,7 @@ func NewPostgres(pool *pgxpool.Pool) *postgresRepository {
 }
 
 // Save регистрирует событие. Повтор с тем же event_id и тем же payload — идемпотентный
-// no-op; тот же event_id с другим payload — конфликт. Одна атомарная операция:
-// ON CONFLICT DO UPDATE ... WHERE payload совпадает (no-op update), иначе 0 строк.
+// no-op; тот же event_id с другим payload — конфликт (RowsAffected == 0).
 func (r *postgresRepository) Save(ctx context.Context, e entity.InboxEvent) error {
 	exec := db.GetExecutor(ctx, r.pool)
 	tag, err := exec.Exec(ctx, `
@@ -36,19 +35,37 @@ func (r *postgresRepository) Save(ctx context.Context, e entity.InboxEvent) erro
 	if err != nil {
 		return fmt.Errorf("save inbox event: %w", err)
 	}
-
-	// Если RowsAffected == 0, значит запись с таким event_id уже существует,
-	// но условия WHERE не совпали (payload другой). Это конфликт.
 	if tag.RowsAffected() == 0 {
 		return entity.ErrConflict
 	}
-
 	return nil
 }
 
-// Claim захватывает пакет задач и ставит lease. SKIP LOCKED позволяет
-// нескольким воркерам разбирать разные события без блокировок друг друга.
-// Просроченный lease (упавший воркер) автоматически возвращается в работу.
+// SaveSkipped регистрирует событие, у которого на момент приёма нет привязки:
+// оно сразу попадает в processed, поэтому последующее появление чата не приведёт
+// к запоздалой доставке. Повтор с тем же payload остаётся идемпотентным.
+func (r *postgresRepository) SaveSkipped(ctx context.Context, e entity.InboxEvent) error {
+	exec := db.GetExecutor(ctx, r.pool)
+	tag, err := exec.Exec(ctx, `
+		INSERT INTO notifier.inbox (event_id, order_id, user_id, status, state)
+		VALUES ($1, $2, $3, $4, 'processed')
+		ON CONFLICT (event_id) DO UPDATE
+		SET event_id = EXCLUDED.event_id
+		WHERE LOWER(notifier.inbox.order_id) = LOWER(EXCLUDED.order_id)
+		  AND LOWER(notifier.inbox.user_id) = LOWER(EXCLUDED.user_id)
+		  AND LOWER(notifier.inbox.status) = LOWER(EXCLUDED.status)
+	`, e.EventID, e.OrderID, e.UserID, e.Status)
+	if err != nil {
+		return fmt.Errorf("save skipped inbox event: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return entity.ErrConflict
+	}
+	return nil
+}
+
+// Claim захватывает пакет задач и ставит lease. SKIP LOCKED позволяет нескольким
+// воркерам разбирать разные события без блокировок. Просроченный lease возвращается в работу.
 func (r *postgresRepository) Claim(ctx context.Context, limit int) ([]entity.InboxEvent, error) {
 	exec := db.GetExecutor(ctx, r.pool)
 	rows, err := exec.Query(ctx, `
@@ -80,16 +97,13 @@ func (r *postgresRepository) Claim(ctx context.Context, limit int) ([]entity.Inb
 		}
 		events = append(events, e)
 	}
-
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("rows iteration error: %w", err)
 	}
-
 	return events, nil
 }
 
-// MarkProcessed закрывает задачу. lease_until = $2 — fencing-токен:
-// если аренду перехватил другой воркер, наша запись не применится.
+// MarkProcessed закрывает задачу. lease_until — fencing-токен.
 func (r *postgresRepository) MarkProcessed(ctx context.Context, eventID string, lease time.Time) error {
 	exec := db.GetExecutor(ctx, r.pool)
 	_, err := exec.Exec(ctx, `

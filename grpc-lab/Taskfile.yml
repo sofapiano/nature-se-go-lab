@@ -17,6 +17,21 @@ tasks:
   test:
     desc: "Run all tests"
     cmds:
+      - task: test-unit
+      - task: test-integration
+
+  test-unit:
+    desc: "Run Go unit tests"
+    cmds:
+      - |
+        set -euo pipefail
+        for mod in {{.GO_SERVICES_MODULES}} pkg; do
+          go test -race -count=1 ./$mod/...
+        done
+
+  test-integration:
+    desc: "Run integration tests"
+    cmds:
       - |
         docker-compose \
           -f docker-compose.ci.yml \
@@ -50,6 +65,7 @@ tasks:
     desc: "Run golangci-lint"
     cmds:
       - |
+        set -euo pipefail
         GO_BUILD_VERSION="$(go env GOVERSION)"
         if [ "${OS:-}" = "Windows_NT" ]; then
           LINT="{{.LOCAL_BIN}}/golangci-lint.exe"
@@ -61,7 +77,7 @@ tasks:
           fi
         
           echo "Running golangci-lint..."
-          for mod in {{.GO_SERVICES_MODULES}}; do
+          for mod in {{.GO_SERVICES_MODULES}} pkg; do
             echo " -> $mod"
             (
               cd "$mod"
@@ -76,7 +92,7 @@ tasks:
           fi
         
           echo "Running golangci-lint..."
-          for mod in {{.GO_SERVICES_MODULES}}; do
+          for mod in {{.GO_SERVICES_MODULES}} pkg; do
             echo " -> $mod"
             (
               cd "$mod"
@@ -186,6 +202,7 @@ tasks:
           "{{.EASYP_BIN}}" generate
       - task: billing-generate
       - |
+        set -euo pipefail
         echo "Running go generate in workspace modules..."
         go work edit -json | jq -r '.Use[].DiskPath' | while IFS= read -r mod; do
           echo " -> $mod"

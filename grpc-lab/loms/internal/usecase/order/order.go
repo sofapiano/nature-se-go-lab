@@ -20,6 +20,7 @@ import (
 const (
 	defaultOrderPageSize uint32 = 20
 	maxOrderPageSize     uint32 = 100
+	notifyTimeout               = 3 * time.Second
 )
 
 type (
@@ -370,14 +371,20 @@ func canonicalize(in []entity.Item) ([]entity.Item, error) {
 	return out, nil
 }
 
-// notifyOrderStatus — хук среза 4. В срезе 5 notifier — no-op; в срезе 4
-// заменим адаптер на реальный, а здесь уже готово. Ошибка логируется, заказ
-// не откатывается — это требование «Что должно работать».
+// notifyOrderStatus — best-effort хук: переход уже сохранён, поэтому уведомление
+// не держит stateMx и не наследует судьбу входного запроса. WithoutCancel
+// сохраняет значения контекста (логи/трейс), но отвязывает от отмены и дедлайна
+// клиента: клиент ушёл — уведомление о сохранённом переходе всё равно отправляем.
+// WithTimeout ограничивает жизнь горутiny — она не может висеть вечно.
 func (s *service) notifyOrderStatus(ctx context.Context, userID, orderID, status string) {
-	if err := s.notifier.SendOrderStatusChanged(ctx, userID, orderID, status); err != nil {
-		slog.WarnContext(ctx, "notify failed",
-			slog.String("order_id", orderID), slog.Any("error", err))
-	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), notifyTimeout)
+	go func() {
+		defer cancel()
+		if err := s.notifier.SendOrderStatusChanged(ctx, userID, orderID, status); err != nil {
+			slog.WarnContext(ctx, "notify failed",
+				slog.String("order_id", orderID), slog.Any("error", err))
+		}
+	}()
 }
 
 // timeNow вынесено, чтобы в будущем подменить в тестах, если понадобится.
