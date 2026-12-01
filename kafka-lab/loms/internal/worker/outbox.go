@@ -9,16 +9,15 @@ import (
 	"github.com/igoroutine-courses/microservices.ecommerce.loms/internal/entity"
 )
 
-// notifierClient — узкий интерфейс адаптера Notifier: только то, что нужно воркеру.
-// Меняя его, мы не трогаем интерфейсы usecase и их моки.
-type notifierClient interface {
-	SendEvent(ctx context.Context, eventID, userID, orderID, status string) error
+// sender — узкий интерфейс отправителя outbox (теперь это Kafka publisher).
+// Принимает событие целиком, чтобы sender видел event_id и sequence из строки БД.
+type sender interface {
+	SendEvent(ctx context.Context, event entity.OutboxEvent) error
 }
 
-// maxBatchConcurrency ограничивает число одновременных gRPC-отправок в одном пакете.
+// maxBatchConcurrency ограничивает число одновременных отправок в одном пакете.
 const maxBatchConcurrency = 16
 
-// outboxRepository определяет методы, нужные воркеру.
 type outboxRepository interface {
 	FetchAndLock(ctx context.Context, limit int) ([]entity.OutboxEvent, error)
 	MarkSent(ctx context.Context, eventID string) error
@@ -27,21 +26,15 @@ type outboxRepository interface {
 
 type OutboxWorker struct {
 	repo      outboxRepository
-	notifier  notifierClient
+	sender    sender
 	interval  time.Duration
 	batchSize int
 }
 
-func NewOutboxWorker(repo outboxRepository, notifier notifierClient, interval time.Duration, batchSize int) *OutboxWorker {
-	return &OutboxWorker{
-		repo:      repo,
-		notifier:  notifier,
-		interval:  interval,
-		batchSize: batchSize,
-	}
+func NewOutboxWorker(repo outboxRepository, s sender, interval time.Duration, batchSize int) *OutboxWorker {
+	return &OutboxWorker{repo: repo, sender: s, interval: interval, batchSize: batchSize}
 }
 
-// Start запускает бесконечный цикл обработки с заданным интервалом.
 func (w *OutboxWorker) Start(ctx context.Context) {
 	slog.Info("outbox worker started")
 	ticker := time.NewTicker(w.interval)
@@ -65,10 +58,8 @@ func (w *OutboxWorker) processBatch(ctx context.Context) {
 		return
 	}
 
-	// Сетевой вызов ВНЕ транзакции БД. События одного пакета независимы,
-	// поэтому отправляем их параллельно: последовательные gRPC-вызовы
-	// превращаются в узкое место, когда в outbox скапливается пакет событий.
-	// Пул соединений Notifier ограничен, поэтому параллелизм тоже ограничен.
+	// Публикация ВНЕ транзакции БД. Порядок публикации не гарантируем —
+	// порядок доставки восстановит notifier по sequence.
 	concurrency := min(len(events), maxBatchConcurrency)
 	sem := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
@@ -80,16 +71,14 @@ func (w *OutboxWorker) processBatch(ctx context.Context) {
 			defer wg.Done()
 			defer func() { <-sem }()
 
-			// SendEvent возвращает только error: воркеру важен факт успеха,
-			// а не тело ответа Notifier.
-			if err := w.notifier.SendEvent(ctx, ev.EventID, ev.UserID, ev.OrderID, ev.Status); err != nil {
-				slog.Warn("failed to send notification, will retry",
+			if err := w.sender.SendEvent(ctx, ev); err != nil {
+				slog.Warn("failed to publish notification, will retry",
 					"event_id", ev.EventID, "order_id", ev.OrderID, "error", err)
 				_ = w.repo.MarkFailed(ctx, ev.EventID, err.Error())
 				return
 			}
 
-			slog.Info("notification sent successfully", "event_id", ev.EventID, "order_id", ev.OrderID)
+			slog.Info("notification published successfully", "event_id", ev.EventID, "order_id", ev.OrderID)
 			_ = w.repo.MarkSent(ctx, ev.EventID)
 		}(ev)
 	}

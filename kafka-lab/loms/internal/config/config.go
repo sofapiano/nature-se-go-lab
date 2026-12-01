@@ -10,8 +10,7 @@ import (
 type (
 	Config struct {
 		Clients struct {
-			NotifierGrpcAddr string `env:"NOTIFIER_GRPC_ADDR" envDefault:"localhost:50053"`
-			BillingGrpcAddr  string `env:"BILLING_GRPC_ADDR"  envDefault:"localhost:50054"`
+			BillingGrpcAddr string `env:"BILLING_GRPC_ADDR"  envDefault:"localhost:50054"`
 		}
 
 		GRPC struct {

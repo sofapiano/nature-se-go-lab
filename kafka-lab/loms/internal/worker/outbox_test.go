@@ -36,13 +36,13 @@ func (m *mockOutboxRepo) MarkFailed(ctx context.Context, eventID, errMsg string)
 	return nil
 }
 
-type mockNotifierClient struct {
-	sendEventFunc func(ctx context.Context, eventID, userID, orderID, status string) error
+type mockSender struct {
+	sendEventFunc func(ctx context.Context, event entity.OutboxEvent) error
 }
 
-func (m *mockNotifierClient) SendEvent(ctx context.Context, eventID, userID, orderID, status string) error {
+func (m *mockSender) SendEvent(ctx context.Context, event entity.OutboxEvent) error {
 	if m.sendEventFunc != nil {
-		return m.sendEventFunc(ctx, eventID, userID, orderID, status)
+		return m.sendEventFunc(ctx, event)
 	}
 	return nil
 }
@@ -62,16 +62,16 @@ func TestOutboxWorker_processBatch_Success(t *testing.T) {
 		},
 	}
 
-	notifier := &mockNotifierClient{
-		sendEventFunc: func(ctx context.Context, eventID, userID, orderID, status string) error {
-			if eventID != "e1" {
-				t.Errorf("expected eventID e1, got %s", eventID)
+	sender := &mockSender{
+		sendEventFunc: func(ctx context.Context, ev entity.OutboxEvent) error  {
+			if ev.EventID != "e1" {
+				t.Errorf("expected eventID e1, got %s", ev.EventID)
 			}
 			return nil
 		},
 	}
 
-	w := NewOutboxWorker(repo, notifier, time.Second, 10)
+	w := NewOutboxWorker(repo, sender, time.Second, 10)
 	w.processBatch(context.Background())
 }
 
@@ -93,13 +93,13 @@ func TestOutboxWorker_processBatch_Failure(t *testing.T) {
 		},
 	}
 
-	notifier := &mockNotifierClient{
-		sendEventFunc: func(ctx context.Context, eventID, userID, orderID, status string) error {
+	sender := &mockSender{
+		sendEventFunc: func(ctx context.Context, ev entity.OutboxEvent) error  {
 			return errors.New("network error")
 		},
 	}
 
-	w := NewOutboxWorker(repo, notifier, time.Second, 10)
+	w := NewOutboxWorker(repo, sender, time.Second, 10)
 	w.processBatch(context.Background())
 }
 
@@ -110,8 +110,8 @@ func TestOutboxWorker_processBatch_FetchError(t *testing.T) {
 		},
 	}
 
-	notifier := &mockNotifierClient{}
+	sender := &mockSender{}
 
-	w := NewOutboxWorker(repo, notifier, time.Second, 10)
+	w := NewOutboxWorker(repo, sender, time.Second, 10)
 	w.processBatch(context.Background())
 }

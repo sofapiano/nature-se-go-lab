@@ -35,7 +35,6 @@ type deps struct {
 	products   *mocks.MockproductRepository
 	stocks     *mocks.MockstocksRepository
 	billing    *mocks.MockbillingClient
-	notifier   *mocks.MocknotificationClient
 	outbox     *mocks.MockoutboxRepository
 	transactor *noopTransactor
 }
@@ -48,11 +47,10 @@ func setup(t *testing.T) deps {
 		products:   mocks.NewMockproductRepository(ctrl),
 		stocks:     mocks.NewMockstocksRepository(ctrl),
 		billing:    mocks.NewMockbillingClient(ctrl),
-		notifier:   mocks.NewMocknotificationClient(ctrl),
 		outbox:     mocks.NewMockoutboxRepository(ctrl),
 		transactor: &noopTransactor{},
 	}
-	d.svc = New(d.orders, d.products, d.stocks, d.billing, d.notifier, d.transactor, d.outbox)
+	d.svc = New(d.orders, d.products, d.stocks, d.billing, d.transactor, d.outbox)
 	return d
 }
 

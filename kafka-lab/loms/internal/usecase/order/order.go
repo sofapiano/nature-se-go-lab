@@ -25,7 +25,6 @@ type Service struct {
 	products   productRepository
 	stocks     stocksRepository
 	billing    billingClient
-	notifier   notificationClient
 	transactor db.Transactor
 	outbox     outboxRepository
 }
@@ -35,7 +34,6 @@ func New(
 	products productRepository,
 	stocks stocksRepository,
 	billing billingClient,
-	notifier notificationClient,
 	transactor db.Transactor,
 	outbox outboxRepository,
 ) *Service {
@@ -44,7 +42,6 @@ func New(
 		products:   products,
 		stocks:     stocks,
 		billing:    billing,
-		notifier:   notifier,
 		transactor: transactor,
 		outbox:     outbox,
 	}

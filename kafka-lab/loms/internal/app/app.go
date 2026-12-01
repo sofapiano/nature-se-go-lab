@@ -10,7 +10,7 @@ import (
 	"google.golang.org/grpc"
 
 	billingadapter "github.com/igoroutine-courses/microservices.ecommerce.loms/internal/adapter/billing/grpc"
-	notifieradapter "github.com/igoroutine-courses/microservices.ecommerce.loms/internal/adapter/notifier/grpc"
+	kafkaadapter "github.com/igoroutine-courses/microservices.ecommerce.loms/internal/adapter/kafka"
 	"github.com/igoroutine-courses/microservices.ecommerce.loms/internal/config"
 	"github.com/igoroutine-courses/microservices.ecommerce.loms/internal/controller/interceptor"
 	ordercontroller "github.com/igoroutine-courses/microservices.ecommerce.loms/internal/controller/order"
@@ -64,6 +64,9 @@ func Run(ctx context.Context, cfg config.Config) error {
 	defer func() { _ = billingConn.Close() }()
 	billingClient := billingadapter.New(billingConn)
 
+	publisher := kafkaadapter.NewPublisher(cfg.Kafka.Brokers, cfg.Kafka.NotificationsTopic)
+	defer func() { _ = publisher.Close() }()
+
 	productRepository := productrepo.NewPostgres(pool)
 	productService := productusecase.New(productRepository)
 	productController := productcontroller.New(productService)
@@ -71,13 +74,6 @@ func Run(ctx context.Context, cfg config.Config) error {
 	stocksRepository := stocksrepo.NewPostgres(pool, transactor)
 	stocksService := stocksusecase.New(stocksRepository, productRepository)
 	stocksController := stockscontroller.New(stocksService)
-
-	notifierConn, err := notifieradapter.Dial(cfg.Clients.NotifierGrpcAddr)
-	if err != nil {
-		return fmt.Errorf("dial notifier: %w", err)
-	}
-	defer func() { _ = notifierConn.Close() }()
-	notifierClient := notifieradapter.New(notifierConn)
 
 	// Инициализируем репозитории для заказов и outbox
 	outboxRepo := outboxrepo.NewPostgres(pool)
@@ -88,7 +84,6 @@ func Run(ctx context.Context, cfg config.Config) error {
 		productRepository,
 		stocksRepository,
 		billingClient,
-		notifierClient,
 		transactor,
 		outboxRepo,
 	)
@@ -120,7 +115,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 		fetchPeriod = 2 * time.Second
 	}
 	for range workers {
-		outboxWorker := worker.NewOutboxWorker(outboxRepo, notifierClient, fetchPeriod, batchSize)
+		outboxWorker := worker.NewOutboxWorker(outboxRepo, publisher, fetchPeriod, batchSize)
 		go outboxWorker.Start(ctx)
 	}
 
