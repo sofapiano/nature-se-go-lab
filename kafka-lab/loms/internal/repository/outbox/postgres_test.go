@@ -53,15 +53,16 @@ func TestPostgresFetchAndLock(t *testing.T) {
 	mock.ExpectQuery("UPDATE loms.outbox").WithArgs(10).
 		WillReturnRows(pgxmock.NewRows([]string{
 			"event_id", "event_type", "order_id", "user_id", "status",
-			"payload", "status_sent", "lease_until", "attempts", "last_error"}).
+			"payload", "status_sent", "lease_until", "attempts", "last_error", "sequence"}).
 			AddRow("e-1", "order_status_changed", "o-1", "u-1", "awaiting_payment",
-				`{"order_id":"o-1"}`, "pending", lease, 1, ""))
+				`{"order_id":"o-1"}`, "pending", lease, 1, "", 1))
 
 	events, err := NewPostgres(nil).FetchAndLock(ctx, 10)
 	require.NoError(t, err)
 	require.Len(t, events, 1)
 	require.Equal(t, "e-1", events[0].EventID)
 	require.Equal(t, 1, events[0].Attempts)
+	require.Equal(t, int64(1), events[0].Sequence)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
