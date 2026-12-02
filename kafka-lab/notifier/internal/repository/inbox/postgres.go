@@ -87,6 +87,11 @@ func (r *postgresRepository) SaveSkipped(ctx context.Context, e entity.InboxEven
 
 // Claim захватывает пакет задач и ставит lease. SKIP LOCKED позволяет нескольким
 // воркерам разбирать разные события без блокировок. Просроченный lease возвращается в работу.
+//
+// Порядок доставки: событие готово, только если все предыдущие sequence своего
+// заказа уже processed. Пропущенный номер «ждём», перепрыгнуть через него нельзя.
+// Условие correlated по order_id, поэтому заказы независимы: застрявший заказ A
+// не блокирует заказ B.
 func (r *postgresRepository) Claim(ctx context.Context, limit int) ([]entity.InboxEvent, error) {
 	exec := db.GetExecutor(ctx, r.pool)
 	rows, err := exec.Query(ctx, `
@@ -96,10 +101,16 @@ func (r *postgresRepository) Claim(ctx context.Context, limit int) ([]entity.Inb
 		    attempts = attempts + 1,
 		    updated_at = NOW()
 		WHERE event_id IN (
-			SELECT event_id FROM notifier.inbox
-			WHERE state <> 'processed'
-			  AND (lease_until IS NULL OR lease_until < NOW())
-			ORDER BY created_at
+			SELECT i.event_id FROM notifier.inbox i
+			WHERE i.state <> 'processed'
+			  AND (i.lease_until IS NULL OR i.lease_until < NOW())
+			  AND i.sequence = (
+					SELECT count(*) FROM notifier.inbox p
+					WHERE p.order_id = i.order_id
+					  AND p.state = 'processed'
+					  AND p.sequence < i.sequence
+			  ) + 1
+			ORDER BY i.created_at
 			LIMIT $1
 			FOR UPDATE SKIP LOCKED
 		)
