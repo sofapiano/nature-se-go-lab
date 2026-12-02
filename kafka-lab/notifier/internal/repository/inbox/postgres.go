@@ -36,14 +36,15 @@ func (r *postgresRepository) Save(ctx context.Context, e entity.InboxEvent) erro
 	tag, err := exec.Exec(ctx, `
 		INSERT INTO notifier.inbox (event_id, order_id, user_id, status, state, sequence)
 		VALUES ($1, $2, $3, $4, 'pending',
-			COALESCE(NULLIF($5, 0), (SELECT COALESCE(MAX(sequence), 0) + 1 FROM notifier.inbox WHERE order_id = $2)))
+			COALESCE(NULLIF($5::bigint, 0),
+				(SELECT COALESCE(MAX(sequence), 0) + 1 FROM notifier.inbox WHERE order_id = $6::varchar)))
 		ON CONFLICT (event_id) DO UPDATE
 		SET event_id = EXCLUDED.event_id
 		WHERE LOWER(notifier.inbox.order_id) = LOWER(EXCLUDED.order_id)
 		  AND LOWER(notifier.inbox.user_id) = LOWER(EXCLUDED.user_id)
 		  AND LOWER(notifier.inbox.status) = LOWER(EXCLUDED.status)
 		  AND notifier.inbox.sequence = EXCLUDED.sequence
-	`, e.EventID, e.OrderID, e.UserID, e.Status, e.Sequence)
+	`, e.EventID, e.OrderID, e.UserID, e.Status, e.Sequence, e.OrderID)
 	if err != nil {
 		if isDuplicateSequence(err) {
 			return nil
