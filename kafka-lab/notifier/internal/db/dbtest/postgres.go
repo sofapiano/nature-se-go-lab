@@ -5,13 +5,10 @@ import (
 	"context"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
-	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
-	"github.com/testcontainers/testcontainers-go/wait"
 
 	"github.com/igoroutine-courses/microservices.ecommerce.notifier/internal/db"
 )
@@ -26,11 +23,9 @@ func NewPool(t *testing.T, serviceName, migrationsDir string) *pgxpool.Pool {
 		tcpostgres.WithDatabase("ecommerce"),
 		tcpostgres.WithUsername("ecommerce_user"),
 		tcpostgres.WithPassword("12345"),
-		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").
-				WithOccurrence(2).
-				WithStartupTimeout(60*time.Second), //nolint:mnd // testcontainer startup timeout
-		),
+		// Ждём не только лог о готовности, но и фактический проброс порта:
+		// Docker на WSL иногда отдаёт лог раньше, чем localhost начинает принимать соединения.
+		tcpostgres.BasicWaitStrategies(),
 	)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, container.Terminate(context.Background())) })

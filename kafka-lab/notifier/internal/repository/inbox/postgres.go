@@ -43,7 +43,6 @@ func (r *postgresRepository) Save(ctx context.Context, e entity.InboxEvent) erro
 		WHERE LOWER(notifier.inbox.order_id) = LOWER(EXCLUDED.order_id)
 		  AND LOWER(notifier.inbox.user_id) = LOWER(EXCLUDED.user_id)
 		  AND LOWER(notifier.inbox.status) = LOWER(EXCLUDED.status)
-		  AND notifier.inbox.sequence = EXCLUDED.sequence
 	`, e.EventID, e.OrderID, e.UserID, e.Status, e.Sequence, e.OrderID)
 	if err != nil {
 		if isDuplicateSequence(err) {
@@ -71,7 +70,6 @@ func (r *postgresRepository) SaveSkipped(ctx context.Context, e entity.InboxEven
 		WHERE LOWER(notifier.inbox.order_id) = LOWER(EXCLUDED.order_id)
 		  AND LOWER(notifier.inbox.user_id) = LOWER(EXCLUDED.user_id)
 		  AND LOWER(notifier.inbox.status) = LOWER(EXCLUDED.status)
-		  AND notifier.inbox.sequence = EXCLUDED.sequence
 	`, e.EventID, e.OrderID, e.UserID, e.Status, e.Sequence)
 	if err != nil {
 		if isDuplicateSequence(err) {
