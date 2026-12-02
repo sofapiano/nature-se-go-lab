@@ -2,9 +2,11 @@ package inbox
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/igoroutine-courses/microservices.ecommerce.notifier/internal/db"
@@ -19,20 +21,33 @@ func NewPostgres(pool *pgxpool.Pool) *postgresRepository {
 	return &postgresRepository{pool: pool}
 }
 
-// Save регистрирует событие. Повтор с тем же event_id и тем же payload — идемпотентный
-// no-op; тот же event_id с другим payload — конфликт (RowsAffected == 0).
+// isDuplicateSequence: другой event_id занял тот же (order_id, sequence) — это дубль.
+func isDuplicateSequence(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "inbox_order_sequence"
+}
+
+// Save регистрирует событие. Повтор с тем же event_id и payload — идемпотентный no-op;
+// тот же event_id с другим payload — конфликт. Другой event_id с тем же
+// (order_id, sequence) — дубль (страховка UNIQUE), считаем принятым.
+// sequence == 0 (legacy gRPC-вход) → номер назначает БД как MAX+1 по заказу.
 func (r *postgresRepository) Save(ctx context.Context, e entity.InboxEvent) error {
 	exec := db.GetExecutor(ctx, r.pool)
 	tag, err := exec.Exec(ctx, `
-		INSERT INTO notifier.inbox (event_id, order_id, user_id, status, state)
-		VALUES ($1, $2, $3, $4, 'pending')
+		INSERT INTO notifier.inbox (event_id, order_id, user_id, status, state, sequence)
+		VALUES ($1, $2, $3, $4, 'pending',
+			COALESCE(NULLIF($5, 0), (SELECT COALESCE(MAX(sequence), 0) + 1 FROM notifier.inbox WHERE order_id = $2)))
 		ON CONFLICT (event_id) DO UPDATE
 		SET event_id = EXCLUDED.event_id
 		WHERE LOWER(notifier.inbox.order_id) = LOWER(EXCLUDED.order_id)
 		  AND LOWER(notifier.inbox.user_id) = LOWER(EXCLUDED.user_id)
 		  AND LOWER(notifier.inbox.status) = LOWER(EXCLUDED.status)
-	`, e.EventID, e.OrderID, e.UserID, e.Status)
+		  AND notifier.inbox.sequence = EXCLUDED.sequence
+	`, e.EventID, e.OrderID, e.UserID, e.Status, e.Sequence)
 	if err != nil {
+		if isDuplicateSequence(err) {
+			return nil
+		}
 		return fmt.Errorf("save inbox event: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
@@ -47,16 +62,21 @@ func (r *postgresRepository) Save(ctx context.Context, e entity.InboxEvent) erro
 func (r *postgresRepository) SaveSkipped(ctx context.Context, e entity.InboxEvent) error {
 	exec := db.GetExecutor(ctx, r.pool)
 	tag, err := exec.Exec(ctx, `
-		INSERT INTO notifier.inbox (event_id, order_id, user_id, status, state)
-		VALUES ($1, $2, $3, $4, 'processed')
+		INSERT INTO notifier.inbox (event_id, order_id, user_id, status, state, sequence)
+		VALUES ($1, $2, $3, $4, 'processed',
+			COALESCE(NULLIF($5, 0), (SELECT COALESCE(MAX(sequence), 0) + 1 FROM notifier.inbox WHERE order_id = $2)))
 		ON CONFLICT (event_id) DO UPDATE
 		SET event_id = EXCLUDED.event_id
 		WHERE LOWER(notifier.inbox.order_id) = LOWER(EXCLUDED.order_id)
 		  AND LOWER(notifier.inbox.user_id) = LOWER(EXCLUDED.user_id)
 		  AND LOWER(notifier.inbox.status) = LOWER(EXCLUDED.status)
-	`, e.EventID, e.OrderID, e.UserID, e.Status)
+		  AND notifier.inbox.sequence = EXCLUDED.sequence
+	`, e.EventID, e.OrderID, e.UserID, e.Status, e.Sequence)
 	if err != nil {
-		return fmt.Errorf("save skipped inbox event: %w", err)
+		if isDuplicateSequence(err) {
+			return nil
+		}
+		return fmt.Errorf("save inbox event: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return entity.ErrConflict
@@ -82,7 +102,7 @@ func (r *postgresRepository) Claim(ctx context.Context, limit int) ([]entity.Inb
 			LIMIT $1
 			FOR UPDATE SKIP LOCKED
 		)
-		RETURNING event_id, order_id, user_id, status, lease_until, attempts
+		RETURNING event_id, order_id, user_id, status, lease_until, attempts, sequence
 	`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("claim inbox events: %w", err)
@@ -92,7 +112,7 @@ func (r *postgresRepository) Claim(ctx context.Context, limit int) ([]entity.Inb
 	var events []entity.InboxEvent
 	for rows.Next() {
 		var e entity.InboxEvent
-		if err := rows.Scan(&e.EventID, &e.OrderID, &e.UserID, &e.Status, &e.LeaseUntil, &e.Attempts); err != nil {
+		if err := rows.Scan(&e.EventID, &e.OrderID, &e.UserID, &e.Status, &e.LeaseUntil, &e.Attempts, &e.Sequence); err != nil {
 			return nil, fmt.Errorf("scan inbox event: %w", err)
 		}
 		events = append(events, e)

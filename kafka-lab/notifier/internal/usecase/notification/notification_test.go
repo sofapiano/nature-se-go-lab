@@ -89,7 +89,7 @@ func TestAccept_PassesEventIDAndCanonicalUser(t *testing.T) {
 		})
 
 	err := d.svc.AcceptOrderStatusChanged(context.Background(),
-		"01900000-0000-7000-8000-0000000000AA", orderID, userID, "paid")
+		"01900000-0000-7000-8000-0000000000AA", orderID, userID, "paid", 0)
 	require.NoError(t, err)
 }
 
@@ -101,7 +101,7 @@ func TestAccept_GeneratesIDWhenEmpty(t *testing.T) {
 			return nil
 		})
 
-	require.NoError(t, d.svc.AcceptOrderStatusChanged(context.Background(), "", orderID, userID, "paid"))
+	require.NoError(t, d.svc.AcceptOrderStatusChanged(context.Background(), "", orderID, userID, "paid", 0))
 }
 
 func TestAccept_PropagatesStorageError(t *testing.T) {
@@ -109,7 +109,7 @@ func TestAccept_PropagatesStorageError(t *testing.T) {
 	sentinel := errors.New("db down")
 	d.inbox.EXPECT().Save(gomock.Any(), gomock.Any()).Return(sentinel)
 
-	err := d.svc.AcceptOrderStatusChanged(context.Background(), "id", orderID, userID, "paid")
+	err := d.svc.AcceptOrderStatusChanged(context.Background(), "id", orderID, userID, "paid", 0)
 	require.ErrorIs(t, err, sentinel)
 }
 

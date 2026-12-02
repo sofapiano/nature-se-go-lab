@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
+	kafkaadapter "github.com/igoroutine-courses/microservices.ecommerce.notifier/internal/adapter/kafka"
 	"github.com/igoroutine-courses/microservices.ecommerce.notifier/internal/adapter/telegram"
 	"github.com/igoroutine-courses/microservices.ecommerce.notifier/internal/config"
 	"github.com/igoroutine-courses/microservices.ecommerce.notifier/internal/controller/interceptor"
@@ -77,6 +78,11 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	if err != nil {
 		return fmt.Errorf("listen on port %s: %w", cfg.GRPC.Port, err)
 	}
+
+	// Kafka consumer
+	consumer := kafkaadapter.NewConsumer(cfg.Kafka.Brokers, cfg.Kafka.NotificationsTopic, cfg.Kafka.ConsumerGroup, svc)
+	defer func() { _ = consumer.Close() }()
+	go consumer.Run(ctx)
 
 	// Фоновый воркер доставки: забирает задачи из inbox и шлёт в Telegram.
 	inboxWorker := worker.NewInboxWorker(inboxRepo, svc, 2*time.Second, 10)

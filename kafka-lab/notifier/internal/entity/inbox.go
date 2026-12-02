@@ -17,4 +17,7 @@ type InboxEvent struct {
 	LeaseUntil time.Time
 	Attempts   int
 	LastError  string
+	// Sequence — номер уведомления внутри заказа (из Kafka). 0 = legacy-вход,
+	// номер назначит БД.
+	Sequence int64
 }

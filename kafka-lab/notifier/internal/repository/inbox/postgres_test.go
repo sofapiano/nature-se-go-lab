@@ -25,7 +25,7 @@ func TestPostgresSave(t *testing.T) {
 	ctx, mock := newCtx(t)
 	ev := entity.InboxEvent{EventID: "e-1", OrderID: "o-1", UserID: "u-1", Status: "paid"}
 	mock.ExpectExec("INSERT INTO notifier.inbox").
-		WithArgs(ev.EventID, ev.OrderID, ev.UserID, ev.Status).
+		WithArgs(ev.EventID, ev.OrderID, ev.UserID, ev.Status, ev.Sequence).
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	require.NoError(t, NewPostgres(nil).Save(ctx, ev))
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -35,7 +35,7 @@ func TestPostgresSave_Error(t *testing.T) {
 	ctx, mock := newCtx(t)
 	ev := entity.InboxEvent{EventID: "e-1", OrderID: "o-1", UserID: "u-1", Status: "paid"}
 	mock.ExpectExec("INSERT INTO notifier.inbox").
-		WithArgs(ev.EventID, ev.OrderID, ev.UserID, ev.Status).
+		WithArgs(ev.EventID, ev.OrderID, ev.UserID, ev.Status, ev.Sequence).
 		WillReturnError(errors.New("db down"))
 	err := NewPostgres(nil).Save(ctx, ev)
 	require.ErrorContains(t, err, "save inbox event")
@@ -47,7 +47,7 @@ func TestPostgresSave_IdempotentSamePayload(t *testing.T) {
 	ev := entity.InboxEvent{EventID: "e-1", OrderID: "o-1", UserID: "u-1", Status: "paid"}
 	// Совпадающий payload: ON CONFLICT DO UPDATE (no-op) затрагивает 1 строку.
 	mock.ExpectExec("INSERT INTO notifier.inbox").
-		WithArgs(ev.EventID, ev.OrderID, ev.UserID, ev.Status).
+		WithArgs(ev.EventID, ev.OrderID, ev.UserID, ev.Status, ev.Sequence).
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	require.NoError(t, NewPostgres(nil).Save(ctx, ev))
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -58,7 +58,7 @@ func TestPostgresSave_ConflictChangedPayload(t *testing.T) {
 	ev := entity.InboxEvent{EventID: "e-1", OrderID: "o-1", UserID: "u-1", Status: "paid"}
 	// Другой payload под тем же event_id: WHERE не совпал -> 0 строк -> конфликт.
 	mock.ExpectExec("INSERT INTO notifier.inbox").
-		WithArgs(ev.EventID, ev.OrderID, ev.UserID, ev.Status).
+		WithArgs(ev.EventID, ev.OrderID, ev.UserID, ev.Status, ev.Sequence).
 		WillReturnResult(pgxmock.NewResult("INSERT", 0))
 	err := NewPostgres(nil).Save(ctx, ev)
 	require.ErrorIs(t, err, entity.ErrConflict)
@@ -70,8 +70,8 @@ func TestPostgresClaim(t *testing.T) {
 	lease := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	mock.ExpectQuery("UPDATE notifier.inbox").WithArgs(5).
 		WillReturnRows(pgxmock.NewRows(
-			[]string{"event_id", "order_id", "user_id", "status", "lease_until", "attempts"}).
-			AddRow("e-1", "o-1", "u-1", "paid", lease, 2))
+			[]string{"event_id", "order_id", "user_id", "status", "lease_until", "attempts", "sequence"}).
+			AddRow("e-1", "o-1", "u-1", "paid", lease, 2, 3))
 
 	events, err := NewPostgres(nil).Claim(ctx, 5)
 	require.NoError(t, err)

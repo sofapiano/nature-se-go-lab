@@ -43,7 +43,7 @@ func (s *notificationIntake) AcceptOrderStatusChanged(
 ) error {
 	canonicalUserID := strings.ToLower(userID)
 	if _, ok := s.bindings.Get(ctx, canonicalUserID); ok {
-		return s.service.AcceptOrderStatusChanged(ctx, eventID, orderID, userID, status)
+		return s.service.AcceptOrderStatusChanged(ctx, eventID, orderID, userID, status, 0)
 	}
 
 	if eventID == "" {

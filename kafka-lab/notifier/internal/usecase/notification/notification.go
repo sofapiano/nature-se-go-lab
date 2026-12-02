@@ -31,17 +31,16 @@ func (s *Service) BindTelegram(ctx context.Context, userID, chatID string) error
 // AcceptOrderStatusChanged — входная точка inbox: надёжно регистрируем событие
 // и только потом отвечаем «принято». Формат внешнего payload проверяет gRPC-слой;
 // здесь сохраняем поддержку пустого event_id для внутренних legacy-вызовов.
-func (s *Service) AcceptOrderStatusChanged(ctx context.Context, eventID, orderID, userID, status string) error {
+func (s *Service) AcceptOrderStatusChanged(ctx context.Context, eventID, orderID, userID, status string, sequence int64) error {
 	if eventID == "" {
-		// Legacy-вызов без ключа дедупликации считаем новым событием.
 		eventID = entity.NewUUIDv7()
 	}
-
 	event := entity.InboxEvent{
-		EventID: strings.ToLower(eventID),
-		OrderID: orderID,
-		UserID:  strings.ToLower(userID),
-		Status:  status,
+		EventID:  strings.ToLower(eventID),
+		OrderID:  orderID,
+		UserID:   strings.ToLower(userID),
+		Status:   status,
+		Sequence: sequence,
 	}
 	if err := s.inbox.Save(ctx, event); err != nil {
 		return fmt.Errorf("accept inbox event: %w", err)
