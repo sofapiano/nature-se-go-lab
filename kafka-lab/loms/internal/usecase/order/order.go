@@ -318,22 +318,13 @@ func (s *Service) applyPaymentResult(ctx context.Context, o entity.Order, resp e
 				return false, fmt.Errorf("save outbox event: %w", err)
 			}
 		} else {
+			// Отказ, но попытки ещё остались: заказ возвращается в уже
+			// отправленный awaiting_payment. Новое уведомление не создаём,
+			// иначе повторные отказы съедают номера последовательности.
 			o.Status = entity.StatusAwaitingPayment
 			o.History = append(o.History, entity.Transition{Status: entity.StatusAwaitingPayment, OccurredAt: now})
 			o.UpdatedAt = now
 			s.orders.Update(ctx, o)
-
-			outboxEvent := entity.OutboxEvent{
-				EventID:   entity.NewUUIDv7(),
-				EventType: "order_status_changed",
-				OrderID:   o.OrderID,
-				UserID:    o.UserID,
-				Status:    o.Status.NotificationStatus(),
-				Payload:   fmt.Sprintf(`{"order_id": "%s", "status": "%s", "payment_status": "%s"}`, o.OrderID, o.Status, resp.Status),
-			}
-			if err := s.outbox.Save(ctx, outboxEvent); err != nil {
-				return false, fmt.Errorf("save outbox event: %w", err)
-			}
 		}
 		return true, nil
 

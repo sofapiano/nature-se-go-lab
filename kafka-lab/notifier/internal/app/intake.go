@@ -40,19 +40,21 @@ func (s *notificationIntake) BindTelegram(ctx context.Context, userID, chatID st
 func (s *notificationIntake) AcceptOrderStatusChanged(
 	ctx context.Context,
 	eventID, orderID, userID, status string,
+	sequence int64,
 ) error {
 	canonicalUserID := strings.ToLower(userID)
 	if _, ok := s.bindings.Get(ctx, canonicalUserID); ok {
-		return s.service.AcceptOrderStatusChanged(ctx, eventID, orderID, userID, status, 0)
+		return s.service.AcceptOrderStatusChanged(ctx, eventID, orderID, userID, status, sequence)
 	}
 
 	if eventID == "" {
 		eventID = entity.NewUUIDv7()
 	}
 	return s.inbox.SaveSkipped(ctx, entity.InboxEvent{
-		EventID: strings.ToLower(eventID),
-		OrderID: orderID,
-		UserID:  canonicalUserID,
-		Status:  status,
+		EventID:  strings.ToLower(eventID),
+		OrderID:  orderID,
+		UserID:   canonicalUserID,
+		Status:   status,
+		Sequence: sequence,
 	})
 }

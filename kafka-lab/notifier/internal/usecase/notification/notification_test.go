@@ -93,17 +93,6 @@ func TestAccept_PassesEventIDAndCanonicalUser(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestAccept_GeneratesIDWhenEmpty(t *testing.T) {
-	d := setup(t)
-	d.inbox.EXPECT().Save(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, e entity.InboxEvent) error {
-			require.NotEmpty(t, e.EventID)
-			return nil
-		})
-
-	require.NoError(t, d.svc.AcceptOrderStatusChanged(context.Background(), "", orderID, userID, "paid", 0))
-}
-
 func TestAccept_PropagatesStorageError(t *testing.T) {
 	d := setup(t)
 	sentinel := errors.New("db down")

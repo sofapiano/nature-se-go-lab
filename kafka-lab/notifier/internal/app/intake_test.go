@@ -69,13 +69,14 @@ func TestNotificationIntake_AcceptWithBindingSavesRegularEvent(t *testing.T) {
 	orderID := "01900000-0000-7000-8000-000000000002"
 	userID := "01900000-0000-7000-8000-000000000003"
 
-	require.NoError(t, intake.AcceptOrderStatusChanged(context.Background(), strings.ToUpper(eventID), orderID, strings.ToUpper(userID), "paid"))
+	require.NoError(t, intake.AcceptOrderStatusChanged(context.Background(), strings.ToUpper(eventID), orderID, strings.ToUpper(userID), "paid", 7))
 	require.Empty(t, inbox.skipped)
 	require.Equal(t, []entity.InboxEvent{{
-		EventID: eventID,
-		OrderID: orderID,
-		UserID:  userID,
-		Status:  "paid",
+		EventID:  eventID,
+		OrderID:  orderID,
+		UserID:   userID,
+		Status:   "paid",
+		Sequence: 7,
 	}}, inbox.saved)
 }
 
@@ -86,13 +87,14 @@ func TestNotificationIntake_AcceptWithoutBindingSavesSkipped(t *testing.T) {
 	orderID := "01900000-0000-7000-8000-000000000002"
 	userID := "01900000-0000-7000-8000-000000000003"
 
-	require.NoError(t, intake.AcceptOrderStatusChanged(context.Background(), "", orderID, strings.ToUpper(userID), "failed"))
+	require.NoError(t, intake.AcceptOrderStatusChanged(context.Background(), "", orderID, strings.ToUpper(userID), "failed", 3))
 	require.Empty(t, inbox.saved)
 	require.Len(t, inbox.skipped, 1)
 	require.Len(t, inbox.skipped[0].EventID, 36)
 	require.Equal(t, orderID, inbox.skipped[0].OrderID)
 	require.Equal(t, userID, inbox.skipped[0].UserID)
 	require.Equal(t, "failed", inbox.skipped[0].Status)
+	require.Equal(t, int64(3), inbox.skipped[0].Sequence)
 }
 
 func TestNotificationIntake_AcceptWithoutBindingPropagatesSkipError(t *testing.T) {
@@ -104,6 +106,7 @@ func TestNotificationIntake_AcceptWithoutBindingPropagatesSkipError(t *testing.T
 		"01900000-0000-7000-8000-000000000001",
 		"01900000-0000-7000-8000-000000000002",
 		"01900000-0000-7000-8000-000000000003",
-		"paid")
+		"paid",
+		1)
 	require.ErrorIs(t, err, skipErr)
 }

@@ -421,8 +421,6 @@ func TestPayOrder_FirstDecline_BackToAwaiting(t *testing.T) {
 				Status: entity.PaymentStatusDeclined,
 			}, nil
 		})
-	d.outbox.EXPECT().Save(gomock.Any(), gomock.Any()).Return(nil)
-
 	err := d.svc.PayOrder(context.Background(), orderID)
 	require.ErrorIs(t, err, entity.ErrDeclined)
 	require.Equal(t, entity.StatusAwaitingPayment, updated.Status)

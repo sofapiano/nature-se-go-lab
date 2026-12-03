@@ -27,8 +27,9 @@ import (
 )
 
 const (
-	shutdownTimeout = 10 * time.Second
-	telegramTimeout = 5 * time.Second
+	shutdownTimeout   = 10 * time.Second
+	telegramTimeout   = 5 * time.Second
+	inboxPollInterval = 500 * time.Millisecond
 )
 
 func Run(ctx context.Context, cfg *config.Config) error {
@@ -85,7 +86,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	go consumer.Run(ctx)
 
 	// Фоновый воркер доставки: забирает задачи из inbox и шлёт в Telegram.
-	inboxWorker := worker.NewInboxWorker(inboxRepo, svc, 2*time.Second, 10)
+	inboxWorker := worker.NewInboxWorker(inboxRepo, svc, inboxPollInterval, 10)
 	go inboxWorker.Start(ctx)
 
 	serveErr := make(chan error, 1)

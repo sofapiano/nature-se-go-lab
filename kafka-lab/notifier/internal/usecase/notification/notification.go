@@ -29,11 +29,11 @@ func (s *Service) BindTelegram(ctx context.Context, userID, chatID string) error
 }
 
 // AcceptOrderStatusChanged — входная точка inbox: надёжно регистрируем событие
-// и только потом отвечаем «принято». Формат внешнего payload проверяет gRPC-слой;
-// здесь сохраняем поддержку пустого event_id для внутренних legacy-вызовов.
+// и только потом отвечаем «принято». event_id обязателен: для gRPC-входа его
+// проверяем здесь, для Kafka-входа — уже валидирует consumer через ValidateNotification.
 func (s *Service) AcceptOrderStatusChanged(ctx context.Context, eventID, orderID, userID, status string, sequence int64) error {
 	if eventID == "" {
-		eventID = entity.NewUUIDv7()
+		return fmt.Errorf("%w: event_id is required", entity.ErrInvalid)
 	}
 	event := entity.InboxEvent{
 		EventID:  strings.ToLower(eventID),

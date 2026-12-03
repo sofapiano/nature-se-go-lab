@@ -65,23 +65,23 @@ func TestBindTelegram_ErrorMapping(t *testing.T) {
 
 func TestSendNotification_Success(t *testing.T) {
 	c, svc := setup(t)
-	svc.EXPECT().AcceptOrderStatusChanged(gomock.Any(), gomock.Any(), orderID, userID, "paid").Return(nil)
+	svc.EXPECT().AcceptOrderStatusChanged(gomock.Any(), gomock.Any(), orderID, userID, "paid", int64(2)).Return(nil)
 
 	_, err := c.SendOrderStatusChangedNotification(context.Background(),
 		&notifierpb.OrderStatusChangedNotificationRequest{
-			OrderId: orderID, UserId: userID, Status: "paid",
+			OrderId: orderID, UserId: userID, Status: "paid", Sequence: 2,
 		})
 	require.NoError(t, err)
 }
 
 func TestSendNotification_UnavailableMapsToUnavailable(t *testing.T) {
 	c, svc := setup(t)
-	svc.EXPECT().AcceptOrderStatusChanged(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+	svc.EXPECT().AcceptOrderStatusChanged(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		Return(entity.ErrUnavailable)
 
 	_, err := c.SendOrderStatusChangedNotification(context.Background(),
 		&notifierpb.OrderStatusChangedNotificationRequest{
-			OrderId: orderID, UserId: userID, Status: "paid",
+			OrderId: orderID, UserId: userID, Status: "paid", Sequence: 2,
 		})
 	require.Equal(t, codes.Unavailable, status.Code(err))
 }

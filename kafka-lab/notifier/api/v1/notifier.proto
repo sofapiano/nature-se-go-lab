@@ -24,6 +24,8 @@ message OrderStatusChangedNotificationRequest {
   string order_id = 1 [json_name = "order_id", (buf.validate.field).string = {min_len: 1}];
   string user_id  = 2 [json_name = "user_id",  (buf.validate.field).string = {min_len: 1}];
   string status   = 3 [json_name = "status",   (buf.validate.field).string = {min_len: 1}];
-  // event_id — ключ дедупликации inbox. Пустой (legacy-вызовы) = новое событие.
-  string event_id = 4 [json_name = "event_id"];
+  // event_id — ключ дедупликации inbox. Обязателен и должен быть UUIDv7.
+  string event_id = 4 [json_name = "event_id", (buf.validate.field).string = {uuid: true, pattern: "(?i)^.{14}7.{4}[89ab]"}];
+  // sequence — номер уведомления внутри заказа, начиная с 1.
+  int64 sequence = 5 [json_name = "sequence", (buf.validate.field).int64 = {gt: 0}];
 }

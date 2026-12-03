@@ -29,7 +29,7 @@ func isDuplicateSequence(err error) bool {
 
 // Save регистрирует событие. Повтор с тем же event_id и payload — идемпотентный no-op;
 // тот же event_id с другим payload — конфликт. Другой event_id с тем же
-// (order_id, sequence) — дубль (страховка UNIQUE), считаем принятым.
+// (order_id, sequence) — конфликт слота.
 // sequence == 0 (legacy gRPC-вход) → номер назначает БД как MAX+1 по заказу.
 func (r *postgresRepository) Save(ctx context.Context, e entity.InboxEvent) error {
 	exec := db.GetExecutor(ctx, r.pool)
@@ -43,10 +43,11 @@ func (r *postgresRepository) Save(ctx context.Context, e entity.InboxEvent) erro
 		WHERE LOWER(notifier.inbox.order_id) = LOWER(EXCLUDED.order_id)
 		  AND LOWER(notifier.inbox.user_id) = LOWER(EXCLUDED.user_id)
 		  AND LOWER(notifier.inbox.status) = LOWER(EXCLUDED.status)
+		  AND (notifier.inbox.sequence = EXCLUDED.sequence OR NULLIF($5::bigint, 0) IS NULL)
 	`, e.EventID, e.OrderID, e.UserID, e.Status, e.Sequence, e.OrderID)
 	if err != nil {
 		if isDuplicateSequence(err) {
-			return nil
+			return fmt.Errorf("%w: sequence already taken", entity.ErrConflict)
 		}
 		return fmt.Errorf("save inbox event: %w", err)
 	}
@@ -64,16 +65,18 @@ func (r *postgresRepository) SaveSkipped(ctx context.Context, e entity.InboxEven
 	tag, err := exec.Exec(ctx, `
 		INSERT INTO notifier.inbox (event_id, order_id, user_id, status, state, sequence)
 		VALUES ($1, $2, $3, $4, 'processed',
-			COALESCE(NULLIF($5, 0), (SELECT COALESCE(MAX(sequence), 0) + 1 FROM notifier.inbox WHERE order_id = $2)))
+			COALESCE(NULLIF($5::bigint, 0),
+				(SELECT COALESCE(MAX(sequence), 0) + 1 FROM notifier.inbox WHERE order_id = $2::varchar)))
 		ON CONFLICT (event_id) DO UPDATE
 		SET event_id = EXCLUDED.event_id
 		WHERE LOWER(notifier.inbox.order_id) = LOWER(EXCLUDED.order_id)
 		  AND LOWER(notifier.inbox.user_id) = LOWER(EXCLUDED.user_id)
 		  AND LOWER(notifier.inbox.status) = LOWER(EXCLUDED.status)
+		  AND (notifier.inbox.sequence = EXCLUDED.sequence OR NULLIF($5::bigint, 0) IS NULL)
 	`, e.EventID, e.OrderID, e.UserID, e.Status, e.Sequence)
 	if err != nil {
 		if isDuplicateSequence(err) {
-			return nil
+			return fmt.Errorf("%w: sequence already taken", entity.ErrConflict)
 		}
 		return fmt.Errorf("save inbox event: %w", err)
 	}
