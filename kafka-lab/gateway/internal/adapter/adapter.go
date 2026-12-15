@@ -28,7 +28,12 @@ type backend struct {
 	notifier notifierpb.NotifierClient // добавлено
 }
 
-const invalidRequest = "invalid request"
+const (
+	invalidRequest          = "invalid request"
+	notificationSendPath    = "/v1/notifications/send"
+	notificationSequenceKey = "sequence"
+	invalidSequenceMessage  = "sequence must be a positive integer"
+)
 
 type Backend interface {
 	Call(context.Context, string, json.RawMessage) (json.RawMessage, error)
@@ -117,12 +122,37 @@ func (b *backend) Call(ctx context.Context, path string, raw json.RawMessage) (j
 	case "/v1/notifications/telegram/bind":
 		return unary(ctx, raw, &notifierpb.BindTelegramRequest{}, b.notifier.BindTelegram)
 
-	case "/v1/notifications/send":
+	case notificationSendPath:
+		if err := validateNotificationSequence(raw); err != nil {
+			return nil, err
+		}
 		return unary(ctx, raw, &notifierpb.OrderStatusChangedNotificationRequest{}, b.notifier.SendOrderStatusChangedNotification)
 
 	default:
 		return nil, &httpapi.Error{Code: httpapi.Unimplemented, Message: "not implemented"}
 	}
+}
+
+// validateNotificationSequence проверяет тип sequence до protojson: для int64
+// protojson принимает и число, и строку, поэтому "1" иначе неотличимо от 1.
+func validateNotificationSequence(raw json.RawMessage) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return invalidSequence()
+	}
+	value, ok := fields[notificationSequenceKey]
+	if !ok {
+		return invalidSequence()
+	}
+	var sequence int64
+	if err := json.Unmarshal(value, &sequence); err != nil || sequence <= 0 {
+		return invalidSequence()
+	}
+	return nil
+}
+
+func invalidSequence() error {
+	return &httpapi.Error{Code: httpapi.InvalidArgument, Message: invalidSequenceMessage}
 }
 
 // cartList — единственный путь, где формат ответа не совпадает с protobuf-сообщением:

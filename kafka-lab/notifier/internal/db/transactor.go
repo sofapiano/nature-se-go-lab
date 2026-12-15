@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5"
 )
 
 // Transactor — интерфейс для работы с транзакциями.
@@ -12,14 +12,18 @@ type Transactor interface {
 	WithTx(ctx context.Context, fn func(context.Context) error) error
 }
 
+type beginner interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
 // transactorImpl — реализация интерфейса Transactor.
 type transactorImpl struct {
-	pool *pgxpool.Pool
+	pool beginner
 }
 
 // NewTransactor создаёт новый транзактор.
 // Вызывается один раз при старте приложения.
-func NewTransactor(pool *pgxpool.Pool) Transactor {
+func NewTransactor(pool beginner) Transactor {
 	return &transactorImpl{pool: pool}
 }
 

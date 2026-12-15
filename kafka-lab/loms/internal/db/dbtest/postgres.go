@@ -13,6 +13,13 @@ import (
 	"github.com/igoroutine-courses/microservices.ecommerce.loms/internal/db"
 )
 
+func init() {
+	// Ryuk (reaper) завершается, если между тестами не осталось открытых
+	// соединений. Следующий тест затем находит уже удаляемый reaper и падает.
+	// Контейнеры и так останавливаются через t.Cleanup, поэтому reaper не нужен.
+	_ = os.Setenv("TESTCONTAINERS_RYUK_DISABLED", "true")
+}
+
 // NewPool запускает Postgres, применяет миграции сервиса и возвращает пул.
 // Контейнер и пул закрываются автоматически после теста.
 func NewPool(t *testing.T, serviceName, migrationsDir string) *pgxpool.Pool {

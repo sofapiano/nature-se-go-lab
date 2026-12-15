@@ -5,7 +5,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // ctxKey — неэкспортируемый тип для ключа контекста.
@@ -35,11 +34,11 @@ type Executor interface {
 }
 
 // GetExecutor возвращает Executor из контекста (если есть транзакция)
-// или пул соединений (если транзакции нет).
+// или переданный executor (если транзакции нет).
 // Это ключевой хелпер для репозиториев: они могут работать и внутри транзакции, и вне её.
-func GetExecutor(ctx context.Context, pool *pgxpool.Pool) Executor {
+func GetExecutor(ctx context.Context, exec Executor) Executor {
 	if tx, ok := TxFromContext(ctx); ok {
 		return tx
 	}
-	return pool
+	return exec
 }

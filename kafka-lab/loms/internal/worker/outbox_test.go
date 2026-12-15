@@ -63,7 +63,7 @@ func TestOutboxWorker_processBatch_Success(t *testing.T) {
 	}
 
 	sender := &mockSender{
-		sendEventFunc: func(ctx context.Context, ev entity.OutboxEvent) error  {
+		sendEventFunc: func(ctx context.Context, ev entity.OutboxEvent) error {
 			if ev.EventID != "e1" {
 				t.Errorf("expected eventID e1, got %s", ev.EventID)
 			}
@@ -94,7 +94,7 @@ func TestOutboxWorker_processBatch_Failure(t *testing.T) {
 	}
 
 	sender := &mockSender{
-		sendEventFunc: func(ctx context.Context, ev entity.OutboxEvent) error  {
+		sendEventFunc: func(ctx context.Context, ev entity.OutboxEvent) error {
 			return errors.New("network error")
 		},
 	}

@@ -29,6 +29,10 @@ func TestValidateNotification(t *testing.T) {
 		{name: "bad order id", eventID: eventID, orderID: "v4", userID: userID, status: "paid", wantErr: "order_id"},
 		{name: "bad user id", eventID: eventID, orderID: orderID, userID: "", status: "paid", wantErr: "user_id"},
 		{name: "unknown status", eventID: eventID, orderID: orderID, userID: userID, status: "PAID", wantErr: "status"},
+		{name: "cancelled status", eventID: eventID, orderID: orderID, userID: userID, status: "cancelled"},
+		{name: "empty event_id again", eventID: "", orderID: orderID, userID: userID, status: "paid", wantErr: "event_id"},
+		{name: "awaiting_payment status", eventID: eventID, orderID: orderID, userID: userID, status: "awaiting_payment"},
+		{name: "failed status", eventID: eventID, orderID: orderID, userID: userID, status: "failed"},
 	}
 
 	for _, tc := range cases {
