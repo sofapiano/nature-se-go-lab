@@ -22,7 +22,6 @@ dist/
 
 /frontend/
 /billing/
-/integration-tests/*
 /course/
 /telegram/
 
