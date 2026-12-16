@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
+	"github.com/igoroutine-courses/microservices.ecommerce.cart/internal/controller/interceptor"
 	kafkaadapter "github.com/igoroutine-courses/microservices.ecommerce.notifier/internal/adapter/kafka"
 	"github.com/igoroutine-courses/microservices.ecommerce.notifier/internal/adapter/telegram"
 	"github.com/igoroutine-courses/microservices.ecommerce.notifier/internal/config"
@@ -23,6 +24,8 @@ import (
 	notificationusecase "github.com/igoroutine-courses/microservices.ecommerce.notifier/internal/usecase/notification"
 	"github.com/igoroutine-courses/microservices.ecommerce.notifier/internal/worker"
 	"github.com/igoroutine-courses/microservices.ecommerce.notifier/migrations"
+	"github.com/igoroutine-courses/microservices.ecommerce.pkg/authn"
+	"github.com/igoroutine-courses/microservices.ecommerce.pkg/authn/grpcauth"
 	notifierpb "github.com/igoroutine-courses/microservices.ecommerce.pkg/generated/notifier/api/v1"
 )
 

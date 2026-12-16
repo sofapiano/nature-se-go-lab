@@ -26,6 +26,8 @@ import (
 	stocksusecase "github.com/igoroutine-courses/microservices.ecommerce.loms/internal/usecase/stocks"
 	"github.com/igoroutine-courses/microservices.ecommerce.loms/internal/worker"
 	"github.com/igoroutine-courses/microservices.ecommerce.loms/migrations"
+	"github.com/igoroutine-courses/microservices.ecommerce.pkg/authn"
+	"github.com/igoroutine-courses/microservices.ecommerce.pkg/authn/grpcauth"
 	lomspb "github.com/igoroutine-courses/microservices.ecommerce.pkg/generated/loms/api/loms/v1"
 	productpb "github.com/igoroutine-courses/microservices.ecommerce.pkg/generated/loms/api/product/v1"
 	stockspb "github.com/igoroutine-courses/microservices.ecommerce.pkg/generated/loms/api/stocks/v1"

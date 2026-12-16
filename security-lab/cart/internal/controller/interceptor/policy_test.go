@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"google.golang.org/grpc"
 
 	"github.com/igoroutine-courses/microservices.ecommerce.cart/internal/controller/interceptor"
 	"github.com/igoroutine-courses/microservices.ecommerce.pkg/authn"
@@ -38,5 +37,3 @@ func TestPolicy_CartIsNeverPublic(t *testing.T) {
 		require.Equal(t, authn.Customer, rule.RequiredRole(), method)
 	}
 }
-
-var _ = grpc.ServiceDesc{} // импорт grpc нужен только для типов в ServiceDesc

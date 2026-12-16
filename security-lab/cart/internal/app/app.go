@@ -19,15 +19,15 @@ import (
 	lomsgrpc "github.com/igoroutine-courses/microservices.ecommerce.cart/internal/adapter/loms/grpc"
 	"github.com/igoroutine-courses/microservices.ecommerce.cart/internal/config"
 	"github.com/igoroutine-courses/microservices.ecommerce.cart/internal/controller/cart"
+	"github.com/igoroutine-courses/microservices.ecommerce.cart/internal/controller/interceptor"
 	"github.com/igoroutine-courses/microservices.ecommerce.cart/internal/db"
 	cartrepo "github.com/igoroutine-courses/microservices.ecommerce.cart/internal/repository/cart"
 	checkoutrepo "github.com/igoroutine-courses/microservices.ecommerce.cart/internal/repository/checkout"
 	cartusecase "github.com/igoroutine-courses/microservices.ecommerce.cart/internal/usecase/cart"
 	"github.com/igoroutine-courses/microservices.ecommerce.cart/migrations"
-	cartpb "github.com/igoroutine-courses/microservices.ecommerce.pkg/generated/cart/api/cart/v1"
-	"github.com/igoroutine-courses/microservices.ecommerce.cart/internal/controller/interceptor"
 	"github.com/igoroutine-courses/microservices.ecommerce.pkg/authn"
 	"github.com/igoroutine-courses/microservices.ecommerce.pkg/authn/grpcauth"
+	cartpb "github.com/igoroutine-courses/microservices.ecommerce.pkg/generated/cart/api/cart/v1"
 )
 
 func Run() error {

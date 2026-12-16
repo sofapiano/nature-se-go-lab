@@ -15,7 +15,7 @@ import (
 // Kafka-консьюмер вызывает usecase напрямую, минуя gRPC, и в эту матрицу не входит.
 func Policy() grpcauth.Policy {
 	return grpcauth.Methods(notifierpb.Notifier_ServiceDesc.ServiceName, map[string]grpcauth.Rule{
-		"BindTelegram":                     grpcauth.Requires(authn.Customer),
+		"BindTelegram":                       grpcauth.Requires(authn.Customer),
 		"SendOrderStatusChangedNotification": grpcauth.Requires(authn.Ingest),
 	})
 }
