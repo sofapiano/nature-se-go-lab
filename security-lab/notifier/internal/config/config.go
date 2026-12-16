@@ -22,6 +22,11 @@ type Config struct {
 		NotificationsTopic string   `env:"KAFKA_NOTIFICATIONS_TOPIC" envDefault:"order_status_notifications"`
 		ConsumerGroup      string   `env:"KAFKA_CONSUMER_GROUP" envDefault:"notifications"`
 	}
+	Auth struct {
+		Issuer   string `env:"AUTH_ISSUER" envDefault:"http://keycloak:8080/realms/ecommerce"`
+		Audience string `env:"AUTH_AUDIENCE" envDefault:"ecommerce-api"`
+		JWKSURL  string `env:"AUTH_JWKS_URL" envDefault:"http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs"`
+	}
 }
 
 func New() (*Config, error) {

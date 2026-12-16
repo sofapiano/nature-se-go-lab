@@ -12,7 +12,6 @@ import (
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
-	"github.com/igoroutine-courses/microservices.ecommerce.cart/internal/controller/interceptor"
 	kafkaadapter "github.com/igoroutine-courses/microservices.ecommerce.notifier/internal/adapter/kafka"
 	"github.com/igoroutine-courses/microservices.ecommerce.notifier/internal/adapter/telegram"
 	"github.com/igoroutine-courses/microservices.ecommerce.notifier/internal/config"
@@ -71,9 +70,22 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	intake := newNotificationIntake(svc, repo, inboxRepo)
 	ctrl := notificationcontroller.New(intake)
 
+	verifier, err := authn.New(authn.Config{
+		Issuer:   cfg.Auth.Issuer,
+		Audience: cfg.Auth.Audience,
+		JWKSURL:  cfg.Auth.JWKSURL,
+	})
+	if err != nil {
+		return fmt.Errorf("create verifier: %w", err)
+	}
+
+	authInt, err := grpcauth.New(verifier, interceptor.Policy(), slog.Default())
+	if err != nil {
+		return fmt.Errorf("create auth interceptor: %w", err)
+	}
 	server := grpc.NewServer(
-		grpc.ChainUnaryInterceptor(auth.Unary(), validation, notificationValidation),
-		grpc.ChainStreamInterceptor(auth.Stream()),
+		grpc.ChainUnaryInterceptor(authInt.Unary(), validation, notificationValidation), // auth — первым
+		grpc.ChainStreamInterceptor(authInt.Stream()),                                   // не забудь stream: Health/Watch и стрим-ручки
 	)
 	notifierpb.RegisterNotifierServer(server, ctrl)
 

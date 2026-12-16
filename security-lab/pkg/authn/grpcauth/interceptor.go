@@ -81,20 +81,20 @@ func (i *Interceptor) Unary() grpc.UnaryServerInterceptor {
 // Stream возвращает интерцептор для потоковых вызовов. Без него защита
 // распространялась бы только на unary-методы.
 func (i *Interceptor) Stream() grpc.StreamServerInterceptor {
-	return func(_ any, stream grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+	return func(srv any, stream grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
 		ctx, err := i.authorize(stream.Context(), info.FullMethod)
 		if err != nil {
 			return err
 		}
 
-		return handler(nil, serverStream{ServerStream: stream, ctx: ctx})
+		return handler(srv, serverStream{ServerStream: stream, ctx: ctx})
 	}
 }
 
 // serverStream подменяет контекст потока, чтобы обработчик увидел principal.
 type serverStream struct {
 	grpc.ServerStream
-	ctx context.Context
+	ctx context.Context //nolint:containedctx // обёртка ServerStream обязана хранить ctx: это единственный способ переопределить Context() потока, паттерн go-grpc-middleware
 }
 
 func (s serverStream) Context() context.Context {

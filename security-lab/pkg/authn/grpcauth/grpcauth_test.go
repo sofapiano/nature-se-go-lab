@@ -143,7 +143,7 @@ func TestUnary_PutsPrincipalAndTokenIntoContext(t *testing.T) {
 
 type streamStub struct {
 	grpc.ServerStream
-	ctx context.Context
+	ctx context.Context //nolint:containedctx // заглушка потока в тестах: тот же паттерн обёртки ServerStream
 }
 
 func (s streamStub) Context() context.Context { return s.ctx }
