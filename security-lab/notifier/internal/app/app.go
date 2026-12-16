@@ -68,7 +68,10 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	intake := newNotificationIntake(svc, repo, inboxRepo)
 	ctrl := notificationcontroller.New(intake)
 
-	server := grpc.NewServer(grpc.ChainUnaryInterceptor(validation, notificationValidation))
+	server := grpc.NewServer(
+		grpc.ChainUnaryInterceptor(auth.Unary(), validation, notificationValidation),
+		grpc.ChainStreamInterceptor(auth.Stream()),
+	)
 	notifierpb.RegisterNotifierServer(server, ctrl)
 
 	healthSrv := health.NewServer()

@@ -89,7 +89,20 @@ func Run(ctx context.Context, cfg config.Config) error {
 	)
 	orderController := ordercontroller.New(orderService)
 
-	server := grpc.NewServer(grpc.ChainUnaryInterceptor(validation))
+	verifier, err := authn.FromEnv()
+	if err != nil {
+		return fmt.Errorf("create token verifier: %w", err)
+	}
+
+	auth, err := grpcauth.New(verifier, interceptor.Policy(), slog.Default())
+	if err != nil {
+		return fmt.Errorf("create auth interceptor: %w", err)
+	}
+
+	server := grpc.NewServer(
+		grpc.ChainUnaryInterceptor(auth.Unary(), validation),
+		grpc.ChainStreamInterceptor(auth.Stream()),
+	)
 	productpb.RegisterProductServiceServer(server, productController)
 	stockspb.RegisterStocksServer(server, stocksController)
 	lomspb.RegisterLomsServer(server, orderController)

@@ -25,6 +25,9 @@ import (
 	cartusecase "github.com/igoroutine-courses/microservices.ecommerce.cart/internal/usecase/cart"
 	"github.com/igoroutine-courses/microservices.ecommerce.cart/migrations"
 	cartpb "github.com/igoroutine-courses/microservices.ecommerce.pkg/generated/cart/api/cart/v1"
+	"github.com/igoroutine-courses/microservices.ecommerce.cart/internal/controller/interceptor"
+	"github.com/igoroutine-courses/microservices.ecommerce.pkg/authn"
+	"github.com/igoroutine-courses/microservices.ecommerce.pkg/authn/grpcauth"
 )
 
 func Run() error {
@@ -71,7 +74,20 @@ func Run() error {
 		return fmt.Errorf("create validator: %w", err)
 	}
 
-	server := grpc.NewServer()
+	verifier, err := authn.FromEnv()
+	if err != nil {
+		return fmt.Errorf("create token verifier: %w", err)
+	}
+
+	auth, err := grpcauth.New(verifier, interceptor.Policy(), slog.Default())
+	if err != nil {
+		return fmt.Errorf("create auth interceptor: %w", err)
+	}
+
+	server := grpc.NewServer(
+		grpc.ChainUnaryInterceptor(auth.Unary()),
+		grpc.ChainStreamInterceptor(auth.Stream()),
+	)
 	cartpb.RegisterCartServer(server, cart.New(svc, validator))
 
 	healthSrv := health.NewServer()
