@@ -236,6 +236,7 @@ func TestOwnership_ForeignUserIsNotFound(t *testing.T) {
 
 func TestOwnership_NoPrincipalIsUnauthenticated(t *testing.T) {
 	c, _ := newController(t)
-	_, err := c.ListCart(authCtx(), &cartpb.ListCartRequest{UserId: validUser})
+	// Именно context.Background(), без principal: отказ должен случиться ДО вызова сервиса.
+	_, err := c.ListCart(context.Background(), &cartpb.ListCartRequest{UserId: validUser})
 	require.Equal(t, codes.Unauthenticated, status.Code(err))
 }

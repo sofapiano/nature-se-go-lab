@@ -101,6 +101,6 @@ func TestBindTelegram_ForeignUserIsNotFound(t *testing.T) {
 
 func TestBindTelegram_NoPrincipalIsUnauthenticated(t *testing.T) {
 	c, _ := setup(t)
-	_, err := c.BindTelegram(authCtx(), &notifierpb.BindTelegramRequest{UserId: userID, ChatId: "1001"})
+	_, err := c.BindTelegram(context.Background(), &notifierpb.BindTelegramRequest{UserId: userID, ChatId: "1001"})
 	require.Equal(t, codes.Unauthenticated, status.Code(err))
 }
