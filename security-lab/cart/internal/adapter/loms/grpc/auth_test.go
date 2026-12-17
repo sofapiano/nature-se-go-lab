@@ -8,7 +8,8 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 
-	"github.com/igoroutine-courses/microservices.ecommerce.gateway/internal/authn"
+	// Правильный импорт: общий пакет, а не gateway/internal
+	"github.com/igoroutine-courses/microservices.ecommerce.pkg/authn"
 )
 
 func TestPropagateToken(t *testing.T) {
