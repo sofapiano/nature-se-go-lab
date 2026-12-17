@@ -47,16 +47,21 @@ var (
 )
 
 func New(cartAddress, lomsAddress, notifierAddress string) (*backend, func(), error) {
-	cartConn, err := grpc.NewClient(cartAddress, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	dialOpts := []grpc.DialOption{
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithChainUnaryInterceptor(propagateToken),
+	}
+
+	cartConn, err := grpc.NewClient(cartAddress, dialOpts...)
 	if err != nil {
 		return nil, nil, fmt.Errorf("connect to cart %q: %w", cartAddress, err)
 	}
-	lomsConn, err := grpc.NewClient(lomsAddress, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	lomsConn, err := grpc.NewClient(lomsAddress, dialOpts...)
 	if err != nil {
 		_ = cartConn.Close()
 		return nil, nil, fmt.Errorf("connect to loms %q: %w", lomsAddress, err)
 	}
-	notifierConn, err := grpc.NewClient(notifierAddress, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	notifierConn, err := grpc.NewClient(notifierAddress, dialOpts...)
 	if err != nil {
 		_ = cartConn.Close()
 		_ = lomsConn.Close()

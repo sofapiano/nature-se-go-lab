@@ -22,7 +22,10 @@ type Client struct {
 }
 
 func Dial(address string) (*grpc.ClientConn, error) {
-	return grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	return grpc.NewClient(address,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithChainUnaryInterceptor(propagateToken),
+	)
 }
 
 func New(conn *grpc.ClientConn) *Client {
