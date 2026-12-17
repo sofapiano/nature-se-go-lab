@@ -3,8 +3,8 @@ package cart_test
 import (
 	"context"
 	"errors"
-	"testing"
 	"strings"
+	"testing"
 
 	"buf.build/go/protovalidate"
 	"github.com/stretchr/testify/require"

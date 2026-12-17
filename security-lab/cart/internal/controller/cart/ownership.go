@@ -10,7 +10,7 @@ import (
 	"github.com/igoroutine-courses/microservices.ecommerce.pkg/authn"
 )
 
-// trustedUser — привязка Telegram принадлежит владельцу аккаунта.
+// trustedUser — корзина принадлежит владельцу аккаунта.
 // UUID в проекте сравниваются без учёта регистра (тесты шлют и UPPER-форму),
 // поэтому EqualFold; downstream отдаём канонический p.UserID из токена.
 // Чужой user_id == несуществующий объект → NotFound.
