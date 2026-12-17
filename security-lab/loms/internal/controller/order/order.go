@@ -22,12 +22,16 @@ func New(service orderService) *Controller {
 }
 
 func (c *Controller) CreateOrder(ctx context.Context, req *lomspb.CreateOrderRequest) (*lomspb.CreateOrderResponse, error) {
+	userID, err := trustedUser(ctx, req.GetUserId())
+	if err != nil {
+		return nil, err
+	}
 	items := make([]entity.Item, 0, len(req.GetItems()))
 	for _, it := range req.GetItems() {
 		items = append(items, entity.Item{SKU: it.GetSku(), Count: it.GetCount()})
 	}
 
-	id, err := c.service.CreateOrder(ctx, req.GetUserId(), req.GetRequestId(), items)
+	id, err := c.service.CreateOrder(ctx, userID, req.GetRequestId(), items)
 	if err != nil {
 		return nil, converter.Error(err)
 	}
@@ -35,15 +39,19 @@ func (c *Controller) CreateOrder(ctx context.Context, req *lomspb.CreateOrderReq
 }
 
 func (c *Controller) GetOrder(ctx context.Context, req *lomspb.GetOrderRequest) (*lomspb.GetOrderResponse, error) {
-	o, err := c.service.GetOrder(ctx, req.GetOrderId())
+	o, err := c.ownedOrder(ctx, req.GetOrderId())
 	if err != nil {
-		return nil, converter.Error(err)
+		return nil, err
 	}
 	return &lomspb.GetOrderResponse{Order: toProto(o)}, nil
 }
 
 func (c *Controller) ListOrders(ctx context.Context, req *lomspb.ListOrdersRequest) (*lomspb.ListOrdersResponse, error) {
-	page, err := c.service.ListOrders(ctx, req.GetUserId(), req.GetAfterOrderId(), req.GetLimit())
+	userID, err := trustedUser(ctx, req.GetUserId())
+	if err != nil {
+		return nil, err
+	}
+	page, err := c.service.ListOrders(ctx, userID, req.GetAfterOrderId(), req.GetLimit())
 	if err != nil {
 		return nil, converter.Error(err)
 	}
@@ -56,6 +64,9 @@ func (c *Controller) ListOrders(ctx context.Context, req *lomspb.ListOrdersReque
 }
 
 func (c *Controller) PayOrder(ctx context.Context, req *lomspb.PayOrderRequest) (*emptypb.Empty, error) {
+	if _, err := c.ownedOrder(ctx, req.GetOrderId()); err != nil {
+		return nil, err
+	}
 	if err := c.service.PayOrder(ctx, req.GetOrderId()); err != nil {
 		return nil, converter.Error(err)
 	}
@@ -63,6 +74,9 @@ func (c *Controller) PayOrder(ctx context.Context, req *lomspb.PayOrderRequest) 
 }
 
 func (c *Controller) CancelOrder(ctx context.Context, req *lomspb.CancelOrderRequest) (*emptypb.Empty, error) {
+	if _, err := c.ownedOrder(ctx, req.GetOrderId()); err != nil {
+		return nil, err
+	}
 	if err := c.service.CancelOrder(ctx, req.GetOrderId()); err != nil {
 		return nil, converter.Error(err)
 	}
