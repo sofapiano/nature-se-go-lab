@@ -240,3 +240,11 @@ func TestOwnership_NoPrincipalIsUnauthenticated(t *testing.T) {
 	_, err := c.ListCart(context.Background(), &cartpb.ListCartRequest{UserId: validUser})
 	require.Equal(t, codes.Unauthenticated, status.Code(err))
 }
+
+func TestOwnership_UserIDIsCaseInsensitive(t *testing.T) {
+	c, svc := newController(t)
+	svc.EXPECT().ListCart(gomock.Any(), validUser).Return([]entity.Item(nil), uint32(0), nil)
+
+	_, err := c.ListCart(authCtx(), &cartpb.ListCartRequest{UserId: strings.ToUpper(validUser)})
+	require.NoError(t, err)
+}
