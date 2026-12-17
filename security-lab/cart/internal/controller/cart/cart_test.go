@@ -44,7 +44,7 @@ func TestAddItem_MapsToService(t *testing.T) {
 
 	svc.EXPECT().AddItem(gomock.Any(), validUser, validSKU, uint32(2)).Return(nil)
 
-	_, err := c.AddItem(context.Background(), &cartpb.AddItemRequest{
+	_, err := c.AddItem(authCtx(), &cartpb.AddItemRequest{
 		UserId: validUser, Sku: validSKU, Count: 2,
 	})
 	require.NoError(t, err)
@@ -55,7 +55,7 @@ func TestAddItem_InvalidUUID_DoesNotReachService(t *testing.T) {
 
 	// svc.EXPECT() не объявлен — если сервис вызовется, gomock упадёт.
 
-	_, err := c.AddItem(context.Background(), &cartpb.AddItemRequest{
+	_, err := c.AddItem(authCtx(), &cartpb.AddItemRequest{
 		UserId: "not-a-uuid", Sku: validSKU, Count: 2,
 	})
 	require.Equal(t, codes.InvalidArgument, status.Code(err))
@@ -65,7 +65,7 @@ func TestAddItem_NotFoundMapsToNotFound(t *testing.T) {
 	c, svc := newController(t)
 	svc.EXPECT().AddItem(gomock.Any(), validUser, validSKU, uint32(1)).Return(entity.ErrNotFound)
 
-	_, err := c.AddItem(context.Background(), &cartpb.AddItemRequest{
+	_, err := c.AddItem(authCtx(), &cartpb.AddItemRequest{
 		UserId: validUser, Sku: validSKU, Count: 1,
 	})
 	require.Equal(t, codes.NotFound, status.Code(err))
@@ -75,7 +75,7 @@ func TestAddItem_InsufficientStockMapsToFailedPrecondition(t *testing.T) {
 	c, svc := newController(t)
 	svc.EXPECT().AddItem(gomock.Any(), validUser, validSKU, uint32(1)).Return(entity.ErrInsufficientStock)
 
-	_, err := c.AddItem(context.Background(), &cartpb.AddItemRequest{
+	_, err := c.AddItem(authCtx(), &cartpb.AddItemRequest{
 		UserId: validUser, Sku: validSKU, Count: 1,
 	})
 	require.Equal(t, codes.FailedPrecondition, status.Code(err))
@@ -88,7 +88,7 @@ func TestAddItem_PassesStatusErrorVerbatim(t *testing.T) {
 	svc.EXPECT().AddItem(gomock.Any(), validUser, validSKU, uint32(1)).
 		Return(status.Error(codes.Unavailable, "loms down"))
 
-	_, err := c.AddItem(context.Background(), &cartpb.AddItemRequest{
+	_, err := c.AddItem(authCtx(), &cartpb.AddItemRequest{
 		UserId: validUser, Sku: validSKU, Count: 1,
 	})
 	require.Equal(t, codes.Unavailable, status.Code(err))
@@ -98,7 +98,7 @@ func TestAddItem_ProductInactiveMapsToFailedPrecondition(t *testing.T) {
 	c, svc := newController(t)
 	svc.EXPECT().AddItem(gomock.Any(), validUser, validSKU, uint32(1)).Return(entity.ErrProductInactive)
 
-	_, err := c.AddItem(context.Background(), &cartpb.AddItemRequest{
+	_, err := c.AddItem(authCtx(), &cartpb.AddItemRequest{
 		UserId: validUser, Sku: validSKU, Count: 1,
 	})
 	require.Equal(t, codes.FailedPrecondition, status.Code(err))
@@ -108,7 +108,7 @@ func TestAddItem_ConflictMapsToFailedPrecondition(t *testing.T) {
 	c, svc := newController(t)
 	svc.EXPECT().AddItem(gomock.Any(), validUser, validSKU, uint32(1)).Return(entity.ErrConflict)
 
-	_, err := c.AddItem(context.Background(), &cartpb.AddItemRequest{
+	_, err := c.AddItem(authCtx(), &cartpb.AddItemRequest{
 		UserId: validUser, Sku: validSKU, Count: 1,
 	})
 	require.Equal(t, codes.FailedPrecondition, status.Code(err))
@@ -118,7 +118,7 @@ func TestSetItemQuantity_MapsToService(t *testing.T) {
 	c, svc := newController(t)
 	svc.EXPECT().SetItemQuantity(gomock.Any(), validUser, validSKU, uint32(5)).Return(nil)
 
-	_, err := c.SetItemQuantity(context.Background(), &cartpb.SetItemQuantityRequest{
+	_, err := c.SetItemQuantity(authCtx(), &cartpb.SetItemQuantityRequest{
 		UserId: validUser, Sku: validSKU, Count: 5,
 	})
 	require.NoError(t, err)
@@ -128,7 +128,7 @@ func TestDeleteItem_MapsToService(t *testing.T) {
 	c, svc := newController(t)
 	svc.EXPECT().DeleteItem(gomock.Any(), validUser, validSKU).Return(nil)
 
-	_, err := c.DeleteItem(context.Background(), &cartpb.DeleteItemRequest{
+	_, err := c.DeleteItem(authCtx(), &cartpb.DeleteItemRequest{
 		UserId: validUser, Sku: validSKU,
 	})
 	require.NoError(t, err)
@@ -138,7 +138,7 @@ func TestClearCart_MapsToService(t *testing.T) {
 	c, svc := newController(t)
 	svc.EXPECT().ClearCart(gomock.Any(), validUser).Return(nil)
 
-	_, err := c.ClearCart(context.Background(), &cartpb.ClearCartRequest{
+	_, err := c.ClearCart(authCtx(), &cartpb.ClearCartRequest{
 		UserId: validUser,
 	})
 	require.NoError(t, err)
@@ -148,7 +148,7 @@ func TestListCart_EmptyIsNotError(t *testing.T) {
 	c, svc := newController(t)
 	svc.EXPECT().ListCart(gomock.Any(), validUser).Return([]entity.Item(nil), uint32(0), nil)
 
-	resp, err := c.ListCart(context.Background(), &cartpb.ListCartRequest{UserId: validUser})
+	resp, err := c.ListCart(authCtx(), &cartpb.ListCartRequest{UserId: validUser})
 	require.NoError(t, err)
 	require.Empty(t, resp.GetItems())
 	require.Zero(t, resp.GetTotalPrice())
@@ -160,7 +160,7 @@ func TestListCart_MapsItemsAndTotal(t *testing.T) {
 		{SKU: "SKU-1", Count: 2, Name: "A", Price: 100},
 	}, uint32(200), nil)
 
-	resp, err := c.ListCart(context.Background(), &cartpb.ListCartRequest{UserId: validUser})
+	resp, err := c.ListCart(authCtx(), &cartpb.ListCartRequest{UserId: validUser})
 	require.NoError(t, err)
 	require.Equal(t, uint32(200), resp.GetTotalPrice())
 	require.Len(t, resp.GetItems(), 1)
@@ -171,7 +171,7 @@ func TestCheckout_EmptyCartMapsToFailedPrecondition(t *testing.T) {
 	c, svc := newController(t)
 	svc.EXPECT().CheckoutCart(gomock.Any(), validUser, validReq).Return("", entity.ErrCartEmpty)
 
-	_, err := c.CheckoutCart(context.Background(), &cartpb.CheckoutCartRequest{
+	_, err := c.CheckoutCart(authCtx(), &cartpb.CheckoutCartRequest{
 		UserId: validUser, RequestId: validReq,
 	})
 	require.Equal(t, codes.FailedPrecondition, status.Code(err))
@@ -181,7 +181,7 @@ func TestCheckout_Success(t *testing.T) {
 	c, svc := newController(t)
 	svc.EXPECT().CheckoutCart(gomock.Any(), validUser, validReq).Return("order-1", nil)
 
-	resp, err := c.CheckoutCart(context.Background(), &cartpb.CheckoutCartRequest{
+	resp, err := c.CheckoutCart(authCtx(), &cartpb.CheckoutCartRequest{
 		UserId: validUser, RequestId: validReq,
 	})
 	require.NoError(t, err)
@@ -192,7 +192,7 @@ func TestCheckout_UnknownErrorMapsToInternal(t *testing.T) {
 	c, svc := newController(t)
 	svc.EXPECT().CheckoutCart(gomock.Any(), validUser, validReq).Return("", errors.New("boom"))
 
-	_, err := c.CheckoutCart(context.Background(), &cartpb.CheckoutCartRequest{
+	_, err := c.CheckoutCart(authCtx(), &cartpb.CheckoutCartRequest{
 		UserId: validUser, RequestId: validReq,
 	})
 	require.Equal(t, codes.Internal, status.Code(err))
@@ -236,6 +236,6 @@ func TestOwnership_ForeignUserIsNotFound(t *testing.T) {
 
 func TestOwnership_NoPrincipalIsUnauthenticated(t *testing.T) {
 	c, _ := newController(t)
-	_, err := c.ListCart(context.Background(), &cartpb.ListCartRequest{UserId: validUser})
+	_, err := c.ListCart(authCtx(), &cartpb.ListCartRequest{UserId: validUser})
 	require.Equal(t, codes.Unauthenticated, status.Code(err))
 }

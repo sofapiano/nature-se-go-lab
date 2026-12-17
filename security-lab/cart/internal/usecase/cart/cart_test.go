@@ -108,7 +108,7 @@ func TestListCart_SkipsNotFound(t *testing.T) {
 
 func TestCheckoutCart_Empty(t *testing.T) {
 	d := setup(t)
-	d.checkout.EXPECT().Get(gomock.Any(), "req-1").Return("", false)
+	d.checkout.EXPECT().Get(gomock.Any(), "user-1:req-1").Return("", false)
 	d.carts.EXPECT().Get(gomock.Any(), "user-1").Return(entity.Cart{}, nil)
 	_, err := d.svc.CheckoutCart(context.Background(), "user-1", "req-1")
 	require.ErrorIs(t, err, entity.ErrCartEmpty)
@@ -116,15 +116,25 @@ func TestCheckoutCart_Empty(t *testing.T) {
 
 func TestCheckoutCart_Replay(t *testing.T) {
 	d := setup(t)
-	d.checkout.EXPECT().Get(gomock.Any(), "req-1").Return("order-1", true)
+	d.checkout.EXPECT().Get(gomock.Any(), "user-1:req-1").Return("order-1", true)
 	orderID, err := d.svc.CheckoutCart(context.Background(), "user-1", "req-1")
 	require.NoError(t, err)
 	require.Equal(t, "order-1", orderID)
 }
 
+func TestCheckoutCart_ReplayIsPerUser(t *testing.T) {
+	d := setup(t)
+	// user-2 повторяет req-1: его ключ идемпотентности пуст → своя (пустая) корзина,
+	// а не заказ user-1. Утечки чужого order_id нет.
+	d.checkout.EXPECT().Get(gomock.Any(), "user-2:req-1").Return("", false)
+	d.carts.EXPECT().Get(gomock.Any(), "user-2").Return(entity.Cart{}, nil)
+	_, err := d.svc.CheckoutCart(context.Background(), "user-2", "req-1")
+	require.ErrorIs(t, err, entity.ErrCartEmpty)
+}
+
 func TestCheckoutCart_LomsError(t *testing.T) {
 	d := setup(t)
-	d.checkout.EXPECT().Get(gomock.Any(), "req-1").Return("", false)
+	d.checkout.EXPECT().Get(gomock.Any(), "user-1:req-1").Return("", false)
 	d.carts.EXPECT().Get(gomock.Any(), "user-1").Return(entity.Cart{Items: []entity.Item{{SKU: "SKU-1", Count: 1}}}, nil)
 	errTest := errors.New("loms down")
 	d.loms.EXPECT().CreateOrder(gomock.Any(), "user-1", "req-1", gomock.Any()).Return("", errTest)
@@ -134,11 +144,11 @@ func TestCheckoutCart_LomsError(t *testing.T) {
 
 func TestCheckoutCart_Success(t *testing.T) {
 	d := setup(t)
-	d.checkout.EXPECT().Get(gomock.Any(), "req-1").Return("", false)
+	d.checkout.EXPECT().Get(gomock.Any(), "user-1:req-1").Return("", false)
 	d.carts.EXPECT().Get(gomock.Any(), "user-1").Return(entity.Cart{Items: []entity.Item{{SKU: "SKU-1", Count: 1}}}, nil)
 	d.loms.EXPECT().CreateOrder(gomock.Any(), "user-1", "req-1", gomock.Any()).Return("order-1", nil)
 	gomock.InOrder(
-		d.checkout.EXPECT().Save(gomock.Any(), "req-1", "order-1").Return(nil),
+		d.checkout.EXPECT().Save(gomock.Any(), "user-1:req-1", "order-1").Return(nil),
 		d.carts.EXPECT().Clear(gomock.Any(), "user-1").Return(nil),
 	)
 	orderID, err := d.svc.CheckoutCart(context.Background(), "user-1", "req-1")
@@ -148,11 +158,11 @@ func TestCheckoutCart_Success(t *testing.T) {
 
 func TestCheckoutCart_Concurrent(t *testing.T) {
 	d := setup(t)
-	d.checkout.EXPECT().Get(gomock.Any(), "req-1").Return("", false).Times(1)
-	d.checkout.EXPECT().Get(gomock.Any(), "req-1").Return("order-1", true).Times(3)
+	d.checkout.EXPECT().Get(gomock.Any(), "user-1:req-1").Return("", false).Times(1)
+	d.checkout.EXPECT().Get(gomock.Any(), "user-1:req-1").Return("order-1", true).Times(3)
 	d.carts.EXPECT().Get(gomock.Any(), "user-1").Return(entity.Cart{Items: []entity.Item{{SKU: "SKU-1", Count: 1}}}, nil).Times(1)
 	d.loms.EXPECT().CreateOrder(gomock.Any(), "user-1", "req-1", gomock.Any()).Return("order-1", nil).Times(1)
-	d.checkout.EXPECT().Save(gomock.Any(), "req-1", "order-1").Return(nil).Times(1)
+	d.checkout.EXPECT().Save(gomock.Any(), "user-1:req-1", "order-1").Return(nil).Times(1)
 	d.carts.EXPECT().Clear(gomock.Any(), "user-1").Return(nil).Times(1)
 
 	var wg sync.WaitGroup

@@ -37,7 +37,7 @@ func TestBindTelegram_Success(t *testing.T) {
 	c, svc := setup(t)
 	svc.EXPECT().BindTelegram(gomock.Any(), userID, "1001").Return(nil)
 
-	_, err := c.BindTelegram(context.Background(), &notifierpb.BindTelegramRequest{
+	_, err := c.BindTelegram(authCtx(), &notifierpb.BindTelegramRequest{
 		UserId: userID, ChatId: "1001",
 	})
 	require.NoError(t, err)
@@ -60,7 +60,7 @@ func TestBindTelegram_ErrorMapping(t *testing.T) {
 			c, svc := setup(t)
 			svc.EXPECT().BindTelegram(gomock.Any(), gomock.Any(), gomock.Any()).Return(tc.err)
 
-			_, err := c.BindTelegram(context.Background(), &notifierpb.BindTelegramRequest{
+			_, err := c.BindTelegram(authCtx(), &notifierpb.BindTelegramRequest{
 				UserId: userID, ChatId: "1001",
 			})
 			require.Equal(t, tc.want, status.Code(err))
@@ -101,6 +101,6 @@ func TestBindTelegram_ForeignUserIsNotFound(t *testing.T) {
 
 func TestBindTelegram_NoPrincipalIsUnauthenticated(t *testing.T) {
 	c, _ := setup(t)
-	_, err := c.BindTelegram(context.Background(), &notifierpb.BindTelegramRequest{UserId: userID, ChatId: "1001"})
+	_, err := c.BindTelegram(authCtx(), &notifierpb.BindTelegramRequest{UserId: userID, ChatId: "1001"})
 	require.Equal(t, codes.Unauthenticated, status.Code(err))
 }
