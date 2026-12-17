@@ -13,6 +13,7 @@ import (
 	. "github.com/igoroutine-courses/microservices.ecommerce.notifier/internal/controller/notification"
 	mocks "github.com/igoroutine-courses/microservices.ecommerce.notifier/internal/controller/notification/mocks"
 	"github.com/igoroutine-courses/microservices.ecommerce.notifier/internal/entity"
+	"github.com/igoroutine-courses/microservices.ecommerce.pkg/authn"
 	notifierpb "github.com/igoroutine-courses/microservices.ecommerce.pkg/generated/notifier/api/v1"
 )
 
@@ -26,6 +27,10 @@ func setup(t *testing.T) (*Controller, *mocks.MocknotificationService) {
 	ctrl := gomock.NewController(t)
 	svc := mocks.NewMocknotificationService(ctrl)
 	return New(svc), svc
+}
+
+func authCtx() context.Context {
+	return authn.WithPrincipal(context.Background(), authn.Principal{UserID: userID}, "test-token")
 }
 
 func TestBindTelegram_Success(t *testing.T) {
@@ -84,4 +89,18 @@ func TestSendNotification_UnavailableMapsToUnavailable(t *testing.T) {
 			OrderId: orderID, UserId: userID, Status: "paid", Sequence: 2,
 		})
 	require.Equal(t, codes.Unavailable, status.Code(err))
+}
+
+func TestBindTelegram_ForeignUserIsNotFound(t *testing.T) {
+	c, _ := setup(t)
+	_, err := c.BindTelegram(authCtx(), &notifierpb.BindTelegramRequest{
+		UserId: "01900000-0000-7000-8000-000000000099", ChatId: "1001",
+	})
+	require.Equal(t, codes.NotFound, status.Code(err))
+}
+
+func TestBindTelegram_NoPrincipalIsUnauthenticated(t *testing.T) {
+	c, _ := setup(t)
+	_, err := c.BindTelegram(context.Background(), &notifierpb.BindTelegramRequest{UserId: userID, ChatId: "1001"})
+	require.Equal(t, codes.Unauthenticated, status.Code(err))
 }

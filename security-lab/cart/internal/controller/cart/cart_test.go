@@ -14,6 +14,7 @@ import (
 	. "github.com/igoroutine-courses/microservices.ecommerce.cart/internal/controller/cart"
 	mocks "github.com/igoroutine-courses/microservices.ecommerce.cart/internal/controller/cart/mocks"
 	"github.com/igoroutine-courses/microservices.ecommerce.cart/internal/entity"
+	"github.com/igoroutine-courses/microservices.ecommerce.pkg/authn"
 	cartpb "github.com/igoroutine-courses/microservices.ecommerce.pkg/generated/cart/api/cart/v1"
 )
 
@@ -32,6 +33,10 @@ func newController(t *testing.T) (*Controller, *mocks.MockcartService) {
 	require.NoError(t, err)
 
 	return New(svc, validator), svc
+}
+
+func authCtx() context.Context {
+	return authn.WithPrincipal(context.Background(), authn.Principal{UserID: validUser}, "test-token")
 }
 
 func TestAddItem_MapsToService(t *testing.T) {
@@ -191,4 +196,46 @@ func TestCheckout_UnknownErrorMapsToInternal(t *testing.T) {
 		UserId: validUser, RequestId: validReq,
 	})
 	require.Equal(t, codes.Internal, status.Code(err))
+}
+
+func TestOwnership_ForeignUserIsNotFound(t *testing.T) {
+	foreign := "01900000-0000-7000-8000-000000000099"
+	calls := map[string]func(*Controller) error{
+		"AddItem": func(c *Controller) error {
+			_, e := c.AddItem(authCtx(), &cartpb.AddItemRequest{UserId: foreign, Sku: validSKU, Count: 1})
+			return e
+		},
+		"SetItemQuantity": func(c *Controller) error {
+			_, e := c.SetItemQuantity(authCtx(), &cartpb.SetItemQuantityRequest{UserId: foreign, Sku: validSKU, Count: 1})
+			return e
+		},
+		"DeleteItem": func(c *Controller) error {
+			_, e := c.DeleteItem(authCtx(), &cartpb.DeleteItemRequest{UserId: foreign, Sku: validSKU})
+			return e
+		},
+		"ClearCart": func(c *Controller) error {
+			_, e := c.ClearCart(authCtx(), &cartpb.ClearCartRequest{UserId: foreign})
+			return e
+		},
+		"ListCart": func(c *Controller) error {
+			_, e := c.ListCart(authCtx(), &cartpb.ListCartRequest{UserId: foreign})
+			return e
+		},
+		"CheckoutCart": func(c *Controller) error {
+			_, e := c.CheckoutCart(authCtx(), &cartpb.CheckoutCartRequest{UserId: foreign, RequestId: validReq})
+			return e
+		},
+	}
+	for name, call := range calls {
+		t.Run(name, func(t *testing.T) {
+			c, _ := newController(t) // svc без EXPECT: любой вызов сервиса уронит тест
+			require.Equal(t, codes.NotFound, status.Code(call(c)))
+		})
+	}
+}
+
+func TestOwnership_NoPrincipalIsUnauthenticated(t *testing.T) {
+	c, _ := newController(t)
+	_, err := c.ListCart(context.Background(), &cartpb.ListCartRequest{UserId: validUser})
+	require.Equal(t, codes.Unauthenticated, status.Code(err))
 }

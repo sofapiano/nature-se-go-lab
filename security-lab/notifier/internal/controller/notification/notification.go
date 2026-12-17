@@ -23,7 +23,11 @@ func New(service notificationService) *Controller {
 }
 
 func (c *Controller) BindTelegram(ctx context.Context, req *notifierpb.BindTelegramRequest) (*emptypb.Empty, error) {
-	if err := c.service.BindTelegram(ctx, req.GetUserId(), req.GetChatId()); err != nil {
+	userID, err := trustedUser(ctx, req.GetUserId())
+	if err != nil {
+		return nil, err
+	}
+	if err := c.service.BindTelegram(ctx, userID, req.GetChatId()); err != nil {
 		return nil, toGRPC(err)
 	}
 	return &emptypb.Empty{}, nil

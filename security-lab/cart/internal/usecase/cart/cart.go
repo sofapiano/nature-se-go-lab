@@ -86,10 +86,14 @@ func (s *Service) CheckoutCart(ctx context.Context, userID, requestID string) (s
 	userID = strings.ToLower(userID)
 	requestID = strings.ToLower(requestID)
 
+	// Ключ идемпотентности — per-user: повтор чужого request_id
+	// не должен возвращать чужой заказ.
+	checkoutKey := userID + ":" + requestID
+
 	s.checkoutMx.Lock()
 	defer s.checkoutMx.Unlock()
 
-	if existing, ok := s.checkout.Get(ctx, requestID); ok {
+	if existing, ok := s.checkout.Get(ctx, checkoutKey); ok { // было: requestID
 		return existing, nil
 	}
 
@@ -111,7 +115,7 @@ func (s *Service) CheckoutCart(ctx context.Context, userID, requestID string) (s
 		return "", err
 	}
 
-	if err := s.checkout.Save(ctx, requestID, orderID); err != nil {
+	if err := s.checkout.Save(ctx, checkoutKey, orderID); err != nil {
 		// Если не удалось сохранить checkout, корзина уже очищена, но заказ создан.
 		// При следующем вызове Get не найдёт запись, и мы снова вызовем LOMS.
 		// LOMS вернёт ошибку идемпотентности (заказ уже создан), что корректно.

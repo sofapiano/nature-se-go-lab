@@ -29,7 +29,11 @@ func (c *Controller) AddItem(ctx context.Context, req *cartpb.AddItemRequest) (*
 	if err := c.check(req); err != nil {
 		return nil, err
 	}
-	if err := c.service.AddItem(ctx, req.GetUserId(), req.GetSku(), req.GetCount()); err != nil {
+	userID, err := trustedUser(ctx, req.GetUserId())
+	if err != nil {
+		return nil, err
+	}
+	if err := c.service.AddItem(ctx, userID, req.GetSku(), req.GetCount()); err != nil {
 		return nil, toGRPC(err)
 	}
 	return &emptypb.Empty{}, nil
@@ -39,7 +43,11 @@ func (c *Controller) SetItemQuantity(ctx context.Context, req *cartpb.SetItemQua
 	if err := c.check(req); err != nil {
 		return nil, err
 	}
-	if err := c.service.SetItemQuantity(ctx, req.GetUserId(), req.GetSku(), req.GetCount()); err != nil {
+	userID, err := trustedUser(ctx, req.GetUserId())
+	if err != nil {
+		return nil, err
+	}
+	if err := c.service.SetItemQuantity(ctx, userID, req.GetSku(), req.GetCount()); err != nil {
 		return nil, toGRPC(err)
 	}
 	return &emptypb.Empty{}, nil
@@ -49,7 +57,11 @@ func (c *Controller) DeleteItem(ctx context.Context, req *cartpb.DeleteItemReque
 	if err := c.check(req); err != nil {
 		return nil, err
 	}
-	if err := c.service.DeleteItem(ctx, req.GetUserId(), req.GetSku()); err != nil {
+	userID, err := trustedUser(ctx, req.GetUserId())
+	if err != nil {
+		return nil, err
+	}
+	if err := c.service.DeleteItem(ctx, userID, req.GetSku()); err != nil {
 		return nil, toGRPC(err)
 	}
 	return &emptypb.Empty{}, nil
@@ -59,7 +71,11 @@ func (c *Controller) ClearCart(ctx context.Context, req *cartpb.ClearCartRequest
 	if err := c.check(req); err != nil {
 		return nil, err
 	}
-	if err := c.service.ClearCart(ctx, req.GetUserId()); err != nil {
+	userID, err := trustedUser(ctx, req.GetUserId())
+	if err != nil {
+		return nil, err
+	}
+	if err := c.service.ClearCart(ctx, userID); err != nil {
 		return nil, toGRPC(err)
 	}
 	return &emptypb.Empty{}, nil
@@ -69,7 +85,11 @@ func (c *Controller) ListCart(ctx context.Context, req *cartpb.ListCartRequest) 
 	if err := c.check(req); err != nil {
 		return nil, err
 	}
-	items, total, err := c.service.ListCart(ctx, req.GetUserId())
+	userID, err := trustedUser(ctx, req.GetUserId())
+	if err != nil {
+		return nil, err
+	}
+	items, total, err := c.service.ListCart(ctx, userID)
 	if err != nil {
 		return nil, toGRPC(err)
 	}
@@ -89,7 +109,11 @@ func (c *Controller) CheckoutCart(ctx context.Context, req *cartpb.CheckoutCartR
 	if err := c.check(req); err != nil {
 		return nil, err
 	}
-	orderID, err := c.service.CheckoutCart(ctx, req.GetUserId(), req.GetRequestId())
+	userID, err := trustedUser(ctx, req.GetUserId())
+	if err != nil {
+		return nil, err
+	}
+	orderID, err := c.service.CheckoutCart(ctx, userID, req.GetRequestId())
 	if err != nil {
 		return nil, toGRPC(err)
 	}
