@@ -31,10 +31,11 @@ import (
 )
 
 const (
+	serviceName       = "notifier"
 	shutdownTimeout   = 10 * time.Second
 	telegramTimeout   = 5 * time.Second
 	inboxPollInterval = 500 * time.Millisecond
-	obsFlushTimeout = 5 * time.Second
+	obsFlushTimeout   = 5 * time.Second
 )
 
 func Run(ctx context.Context, cfg *config.Config) error {
@@ -43,10 +44,11 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	if replica == "" {
 		replica, _ = os.Hostname()
 	}
-	slog.SetDefault(obs.NewLogger(obs.LoggerConfig{Service: "notifier", Replica: replica}))
+
+	slog.SetDefault(obs.NewLogger(obs.LoggerConfig{Service: serviceName, Replica: replica}))
 
 	traceShutdown, err := obs.InitTrace(ctx, obs.TraceConfig{
-		Service:      "notifier",
+		Service:      serviceName,
 		Replica:      replica,
 		OTLPEndpoint: cfg.Obs.OTLPEndpoint,
 		Insecure:     true,
@@ -55,6 +57,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	if err != nil {
 		return fmt.Errorf("init trace: %w", err)
 	}
+
 	// Flush при остановке: без него последние спаны не улетят в Jaeger.
 	defer func() {
 		fctx, cancel := context.WithTimeout(context.Background(), obsFlushTimeout)
@@ -62,12 +65,15 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		_ = traceShutdown(fctx)
 	}()
 
-	metrics := obs.NewMetrics("notifier")
+	metrics := obs.NewMetrics(serviceName)
 	obsSrv := obs.NewServer(":"+cfg.Obs.Port, metrics)
-	if err := obsSrv.Start(); err != nil {
+
+	if err = obsSrv.Start(); err != nil {
 		return fmt.Errorf("obs server: %w", err)
 	}
+
 	defer func() { _ = obsSrv.Shutdown(context.Background()) }()
+
 	pool, err := db.NewPool(ctx, db.Config{
 		DSN: fmt.Sprintf("postgres://%s:%s@%s/%s?sslmode=disable",
 			cfg.PG.User, cfg.PG.Password, net.JoinHostPort(cfg.PG.Host, cfg.PG.Port), cfg.PG.DB),
@@ -80,7 +86,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	}
 	defer pool.Close()
 
-	if err = db.RunMigrations(ctx, pool, "notifier", migrations.FS); err != nil {
+	if err = db.RunMigrations(ctx, pool, serviceName, migrations.FS); err != nil {
 		return fmt.Errorf("run migrations: %w", err)
 	}
 
@@ -91,6 +97,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	if err != nil {
 		return fmt.Errorf("create validation interceptor: %w", err)
 	}
+
 	notificationValidation := interceptor.NotificationValidation()
 
 	telegramClient := telegram.New(cfg.Telegram.BaseURL, cfg.Telegram.Token, &http.Client{
@@ -155,6 +162,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 
 	slog.Info("notifier is shutting down")
 	stopGracefully(server)
+
 	return nil
 }
 

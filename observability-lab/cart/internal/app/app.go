@@ -31,6 +31,11 @@ import (
 	"github.com/igoroutine-courses/microservices.ecommerce.pkg/obs"
 )
 
+const (
+	serviceName     = "cart"
+	obsFlushTimeout = 5 * time.Second
+)
+
 func Run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -40,17 +45,16 @@ func Run() error {
 		return fmt.Errorf("load config: %w", err)
 	}
 
-	const obsFlushTimeout = 5 * time.Second
-
 	// --- observability: логи, трейсы, метрики, внутренний HTTP ---
 	replica := cfg.Obs.Replica
 	if replica == "" {
 		replica, _ = os.Hostname()
 	}
-	slog.SetDefault(obs.NewLogger(obs.LoggerConfig{Service: "cart", Replica: replica}))
+
+	slog.SetDefault(obs.NewLogger(obs.LoggerConfig{Service: serviceName, Replica: replica}))
 
 	traceShutdown, err := obs.InitTrace(ctx, obs.TraceConfig{
-		Service:      "cart",
+		Service:      serviceName,
 		Replica:      replica,
 		OTLPEndpoint: cfg.Obs.OTLPEndpoint,
 		Insecure:     true,
@@ -59,6 +63,7 @@ func Run() error {
 	if err != nil {
 		return fmt.Errorf("init trace: %w", err)
 	}
+
 	// Flush при остановке: без него последние спаны не улетят в Jaeger.
 	defer func() {
 		fctx, cancel := context.WithTimeout(context.Background(), obsFlushTimeout)
@@ -66,11 +71,13 @@ func Run() error {
 		_ = traceShutdown(fctx)
 	}()
 
-	metrics := obs.NewMetrics("cart")
+	metrics := obs.NewMetrics(serviceName)
 	obsSrv := obs.NewServer(":"+cfg.Obs.Port, metrics)
-	if err := obsSrv.Start(); err != nil {
+
+	if err = obsSrv.Start(); err != nil {
 		return fmt.Errorf("obs server: %w", err)
 	}
+
 	defer func() { _ = obsSrv.Shutdown(context.Background()) }()
 
 	pool, err := db.NewPool(ctx, db.Config{
@@ -85,7 +92,7 @@ func Run() error {
 	}
 	defer pool.Close()
 
-	if err = db.RunMigrations(ctx, pool, "cart", migrations.FS); err != nil {
+	if err = db.RunMigrations(ctx, pool, serviceName, migrations.FS); err != nil {
 		return fmt.Errorf("run migrations: %w", err)
 	}
 
@@ -140,8 +147,10 @@ func Run() error {
 	}()
 
 	slog.Info("cart gRPC server started", "addr", listener.Addr().String())
-	if err := server.Serve(listener); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+
+	if err = server.Serve(listener); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
 		return err
 	}
+
 	return nil
 }

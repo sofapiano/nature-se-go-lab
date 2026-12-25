@@ -35,20 +35,23 @@ import (
 	"github.com/igoroutine-courses/microservices.ecommerce.pkg/obs"
 )
 
-const shutdownTimeout = 10 * time.Second
+const (
+	serviceName     = "loms"
+	shutdownTimeout = 10 * time.Second
+	obsFlushTimeout = 5 * time.Second
+)
 
 func Run(ctx context.Context, cfg config.Config) error {
-	const obsFlushTimeout = 5 * time.Second
-
 	// --- observability: логи, трейсы, метрики, внутренний HTTP ---
 	replica := cfg.Obs.Replica
 	if replica == "" {
 		replica, _ = os.Hostname()
 	}
-	slog.SetDefault(obs.NewLogger(obs.LoggerConfig{Service: "loms", Replica: replica}))
+
+	slog.SetDefault(obs.NewLogger(obs.LoggerConfig{Service: serviceName, Replica: replica}))
 
 	traceShutdown, err := obs.InitTrace(ctx, obs.TraceConfig{
-		Service:      "loms",
+		Service:      serviceName,
 		Replica:      replica,
 		OTLPEndpoint: cfg.Obs.OTLPEndpoint,
 		Insecure:     true,
@@ -57,6 +60,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 	if err != nil {
 		return fmt.Errorf("init trace: %w", err)
 	}
+
 	// Flush при остановке: без него последние спаны не улетят в Jaeger.
 	defer func() {
 		fctx, cancel := context.WithTimeout(context.Background(), obsFlushTimeout)
@@ -64,12 +68,15 @@ func Run(ctx context.Context, cfg config.Config) error {
 		_ = traceShutdown(fctx)
 	}()
 
-	metrics := obs.NewMetrics("loms")
+	metrics := obs.NewMetrics(serviceName)
 	obsSrv := obs.NewServer(":"+cfg.Obs.Port, metrics)
-	if err := obsSrv.Start(); err != nil {
+
+	if err = obsSrv.Start(); err != nil {
 		return fmt.Errorf("obs server: %w", err)
 	}
+
 	defer func() { _ = obsSrv.Shutdown(context.Background()) }()
+
 	pool, err := db.NewPool(ctx, db.Config{
 		DSN:             fmt.Sprintf("postgres://%s:%s@%s/%s?sslmode=disable", cfg.PG.User, cfg.PG.Password, net.JoinHostPort(cfg.PG.Host, cfg.PG.Port), cfg.PG.DB),
 		MaxConns:        10,
@@ -81,7 +88,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 	}
 	defer pool.Close()
 
-	if err = db.RunMigrations(ctx, pool, "loms", migrations.FS); err != nil {
+	if err = db.RunMigrations(ctx, pool, serviceName, migrations.FS); err != nil {
 		return fmt.Errorf("run migrations: %w", err)
 	}
 
@@ -111,9 +118,9 @@ func Run(ctx context.Context, cfg config.Config) error {
 	stocksService := stocksusecase.New(stocksRepository, productRepository)
 	stocksController := stockscontroller.New(stocksService)
 
-	// Инициализируем репозитории для заказов и outbox
+	// Инициализируем репозитории для заказов и outbox.
 	outboxRepo := outboxrepo.NewPostgres(pool)
-	orderRepository := orderrepo.NewPostgres(pool) // <-- ВОТ ЭТОЙ СТРОКИ НЕ ХВАТАЛО!
+	orderRepository := orderrepo.NewPostgres(pool)
 
 	orderService := orderusecase.New(
 		orderRepository,
@@ -156,14 +163,17 @@ func Run(ctx context.Context, cfg config.Config) error {
 	if workers < 1 {
 		workers = 1
 	}
+
 	batchSize := cfg.Outbox.BatchSize
 	if batchSize < 1 {
 		batchSize = 1
 	}
+
 	fetchPeriod := cfg.Outbox.FetchPeriod
 	if fetchPeriod <= 0 {
 		fetchPeriod = 2 * time.Second
 	}
+
 	for range workers {
 		outboxWorker := worker.NewOutboxWorker(outboxRepo, publisher, fetchPeriod, batchSize)
 		go outboxWorker.Start(ctx)

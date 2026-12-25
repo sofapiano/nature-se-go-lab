@@ -5,6 +5,14 @@ import (
 	"github.com/prometheus/client_golang/prometheus/collectors"
 )
 
+const (
+	labelService = "service"
+	labelOp      = "op"
+	labelDep     = "dep"
+	labelResult  = "result"
+	labelReason  = "reason"
+)
+
 // Metrics — все счётчики/гистограммы сервиса в одном месте.
 // Создаётся через NewMetrics и регистрируется в свой Registry,
 // чтобы тесты не мешались и не было глобального состояния.
@@ -44,47 +52,47 @@ func NewMetrics(service string) *Metrics {
 	reg.MustRegister(collectors.NewGoCollector()) // горуты, память, GC — бесплатно
 	reg.MustRegister(collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 
-	labels := prometheus.Labels{"service": service}
+	labels := prometheus.Labels{labelService: service}
 
 	opTotal := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "app_operations_total",
 		Help: "Total number of operations by result and reason.",
-	}, []string{"service", "op", "result", "reason"})
+	}, []string{labelService, labelOp, labelResult, labelReason})
 
 	opDuration := prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "app_operation_duration_seconds",
 		Help:    "Duration of operations in seconds.",
 		Buckets: prometheus.DefBuckets,
-	}, []string{"service", "op"})
+	}, []string{labelService, labelOp})
 
 	depCall := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "app_dependency_calls_total",
 		Help: "Calls to external dependencies.",
-	}, []string{"service", "dep", "result", "reason"})
+	}, []string{labelService, labelDep, labelResult, labelReason})
 
 	depDur := prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "app_dependency_duration_seconds",
 		Help:    "Duration of calls to external dependencies.",
 		Buckets: prometheus.DefBuckets,
-	}, []string{"service", "dep"})
+	}, []string{labelService, labelDep})
 
 	outboxLag := prometheus.NewGauge(prometheus.GaugeOpts{
-		Name: "app_outbox_lag_seconds",
-		Help: "Age of the oldest pending outbox row.",
+		Name:        "app_outbox_lag_seconds",
+		Help:        "Age of the oldest pending outbox row.",
 		ConstLabels: labels,
 	})
 
 	inboxPending := prometheus.NewGauge(prometheus.GaugeOpts{
-		Name: "app_inbox_pending",
-		Help: "Number of pending inbox rows.",
+		Name:        "app_inbox_pending",
+		Help:        "Number of pending inbox rows.",
 		ConstLabels: labels,
 	})
 
 	reg.MustRegister(opTotal, opDuration, depCall, depDur, outboxLag, inboxPending)
 
 	return &Metrics{
-		service: service,
-		OpTotal: opTotal,
+		service:      service,
+		OpTotal:      opTotal,
 		OpDuration:   opDuration,
 		DepCall:      depCall,
 		DepDur:       depDur,

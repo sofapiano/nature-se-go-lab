@@ -16,10 +16,10 @@ import (
 // LoggerConfig описывает, какой логгер создавать.
 // Все поля необязательны: пустые значения → разумные дефолты.
 type LoggerConfig struct {
-	Service string      // имя сервиса (cart, loms, notifier)
-	Replica string      // идентификатор реплики (loms-1, loms-2)
-	Level   slog.Level  // минимальный уровень логов
-	Output  io.Writer   // куда писать, по умолчанию os.Stdout
+	Service string     // имя сервиса (cart, loms, notifier)
+	Replica string     // идентификатор реплики (loms-1, loms-2)
+	Level   slog.Level // минимальный уровень логов
+	Output  io.Writer  // куда писать, по умолчанию os.Stdout
 }
 
 // NewLogger возвращает JSON-логгер со служебными полями и авто-подстановкой
