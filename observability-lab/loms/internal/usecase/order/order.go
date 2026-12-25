@@ -64,6 +64,15 @@ func (s *Service) CreateOrder(ctx context.Context, userID, requestID string, in 
 				return fmt.Errorf("%w: request_id reused with different payload", entity.ErrConflict)
 			}
 			orderID = stored.OrderID
+			// Повторная идемпотентная вставка: логируем replay, чтобы в Loki
+			// можно было найти оба вызова по request_id и order_id.
+			slog.InfoContext(txCtx, "loms order create replayed",
+				"op", "loms.order.create",
+				"result", "ok",
+				"replay", true,
+				"order_id", stored.OrderID,
+				"request_id", requestID,
+			)
 			return nil
 		}
 

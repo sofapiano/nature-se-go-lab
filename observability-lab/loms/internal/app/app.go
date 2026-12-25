@@ -130,7 +130,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 		transactor,
 		outboxRepo,
 	)
-	orderController := ordercontroller.New(orderService)
+	orderController := ordercontroller.New(orderService, metrics)
 
 	verifier, err := authn.FromEnv()
 	if err != nil {

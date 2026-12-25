@@ -31,7 +31,7 @@ func setup(t *testing.T) (*Controller, *mocks.MockorderService) {
 	t.Helper()
 	ctrl := gomock.NewController(t)
 	svc := mocks.NewMockorderService(ctrl)
-	return New(svc), svc
+	return New(svc, nil), svc
 }
 
 func ownedOrder() entity.Order {
