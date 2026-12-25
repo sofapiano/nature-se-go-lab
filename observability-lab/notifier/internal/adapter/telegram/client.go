@@ -8,7 +8,15 @@ import (
 	"net/http"
 
 	"github.com/igoroutine-courses/microservices.ecommerce.notifier/internal/entity"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
+
+const tracerName = "notifier/telegram"
+
+var tracer = otel.Tracer(tracerName)
 
 type httpClient interface {
 	Do(*http.Request) (*http.Response, error)
@@ -39,7 +47,26 @@ type sendResponse struct {
 	Description string `json:"description,omitempty"`
 }
 
-func (c *Client) Send(ctx context.Context, chatID, text string) error {
+// Send отправляет сообщение. Span показывает длительность HTTP-вызова и результат.
+// В телеметрию НЕ попадают: полный URL (в нём токен бота), тело сообщения,
+// заголовки запроса. Только имя операции, статус-код и chat_id тестового чата.
+func (c *Client) Send(ctx context.Context, chatID, text string) (err error) {
+	ctx, span := tracer.Start(ctx, "telegram.sendMessage",
+		trace.WithSpanKind(trace.SpanKindClient),
+		trace.WithAttributes(
+			attribute.String("peer.service", "telegram"),
+			attribute.String("chat_id", chatID),
+		))
+	defer func() {
+		if err != nil {
+			span.SetStatus(codes.Error, "telegram send failed")
+			span.SetAttributes(attribute.String("result", "error"))
+		} else {
+			span.SetAttributes(attribute.String("result", "ok"))
+		}
+		span.End()
+	}()
+
 	body, err := json.Marshal(sendRequest{ChatID: chatID, Text: text})
 	if err != nil {
 		return fmt.Errorf("%w: marshal body: %v", entity.ErrDependency, err)
@@ -58,12 +85,14 @@ func (c *Client) Send(ctx context.Context, chatID, text string) error {
 	}
 	defer func() { _ = resp.Body.Close() }()
 
+	span.SetAttributes(attribute.Int("http.response.status_code", resp.StatusCode))
+
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("%w: telegram returned %d", entity.ErrUnavailable, resp.StatusCode)
 	}
 
 	var result sendResponse
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return fmt.Errorf("%w: decode response: %v", entity.ErrDependency, err)
 	}
 	if !result.OK {

@@ -20,4 +20,7 @@ type InboxEvent struct {
 	// Sequence — номер уведомления внутри заказа (из Kafka). 0 = legacy-вход,
 	// номер назначит БД.
 	Sequence int64
+	// Traceparent — W3C-контекст трассировки на момент приёма события.
+	// Пустая строка = контекста не было. В дедупликации не участвует.
+	Traceparent string
 }

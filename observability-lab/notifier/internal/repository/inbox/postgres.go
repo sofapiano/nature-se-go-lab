@@ -1,162 +1,138 @@
-package inbox
+// Package kafka — consumer событий заказов: надёжно кладёт их в inbox.
+package kafka
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"fmt"
+	"log/slog"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/segmentio/kafka-go"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
-	"github.com/igoroutine-courses/microservices.ecommerce.notifier/internal/db"
 	"github.com/igoroutine-courses/microservices.ecommerce.notifier/internal/entity"
+	"github.com/igoroutine-courses/microservices.ecommerce.pkg/obs"
 )
 
-type postgresRepository struct {
-	pool *pgxpool.Pool
+// orderEvent — формат сообщения из TASK.md. Пять полей, менять нельзя.
+type orderEvent struct {
+	EventID  string `json:"event_id"`
+	UserID   string `json:"user_id"`
+	OrderID  string `json:"order_id"`
+	Sequence int64  `json:"sequence"`
+	Status   string `json:"status"`
 }
 
-func NewPostgres(pool *pgxpool.Pool) *postgresRepository {
-	return &postgresRepository{pool: pool}
+const (
+	tracerName = "notifier/consumer"
+	opAccept   = "notifier.inbox.accept"
+)
+
+var tracer = otel.Tracer(tracerName)
+
+type messageReader interface {
+	FetchMessage(ctx context.Context) (kafka.Message, error)
+	CommitMessages(ctx context.Context, msgs ...kafka.Message) error
+	Close() error
 }
 
-// isDuplicateSequence: другой event_id занял тот же (order_id, sequence) — это дубль.
-func isDuplicateSequence(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "inbox_order_sequence"
+// acceptor — узкий порт usecase: надёжно сохранить или распознать дубль.
+type acceptor interface {
+	AcceptOrderStatusChanged(ctx context.Context, eventID, orderID, userID, status string, sequence int64) error
 }
 
-// Save регистрирует событие. Повтор с тем же event_id и payload — идемпотентный no-op;
-// тот же event_id с другим payload — конфликт. Другой event_id с тем же
-// (order_id, sequence) — конфликт слота.
-// sequence == 0 (legacy gRPC-вход) → номер назначает БД как MAX+1 по заказу.
-func (r *postgresRepository) Save(ctx context.Context, e entity.InboxEvent) error {
-	exec := db.GetExecutor(ctx, r.pool)
-	tag, err := exec.Exec(ctx, `
-		INSERT INTO notifier.inbox (event_id, order_id, user_id, status, state, sequence)
-		VALUES ($1, $2, $3, $4, 'pending',
-			COALESCE(NULLIF($5::bigint, 0),
-				(SELECT COALESCE(MAX(sequence), 0) + 1 FROM notifier.inbox WHERE order_id = $6::varchar)))
-		ON CONFLICT (event_id) DO UPDATE
-		SET event_id = EXCLUDED.event_id
-		WHERE LOWER(notifier.inbox.order_id) = LOWER(EXCLUDED.order_id)
-		  AND LOWER(notifier.inbox.user_id) = LOWER(EXCLUDED.user_id)
-		  AND LOWER(notifier.inbox.status) = LOWER(EXCLUDED.status)
-		  AND (notifier.inbox.sequence = EXCLUDED.sequence OR NULLIF($5::bigint, 0) IS NULL)
-	`, e.EventID, e.OrderID, e.UserID, e.Status, e.Sequence, e.OrderID)
-	if err != nil {
-		if isDuplicateSequence(err) {
-			return fmt.Errorf("%w: sequence already taken", entity.ErrConflict)
+type Consumer struct {
+	reader  messageReader
+	accept  acceptor
+	backoff time.Duration
+}
+
+// NewConsumer: FirstOffset читает события, опубликованные до старта notifier.
+// Группа делит партиции между экземплярами notifier.
+func NewConsumer(brokers []string, topic, group string, accept acceptor) *Consumer {
+	return newConsumer(kafka.NewReader(kafka.ReaderConfig{
+		Brokers:     brokers,
+		Topic:       topic,
+		GroupID:     group,
+		StartOffset: kafka.FirstOffset,
+	}), accept)
+}
+
+func newConsumer(reader messageReader, accept acceptor) *Consumer {
+	return &Consumer{reader: reader, accept: accept, backoff: time.Second}
+}
+
+func (c *Consumer) Run(ctx context.Context) {
+	slog.InfoContext(ctx, "kafka consumer started")
+	for ctx.Err() == nil {
+		msg, err := c.reader.FetchMessage(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			slog.WarnContext(ctx, "fetch message failed", "error", err)
+			time.Sleep(c.backoff)
+			continue
 		}
-		return fmt.Errorf("save inbox event: %w", err)
+		c.handle(ctx, msg)
 	}
-	if tag.RowsAffected() == 0 {
-		return entity.ErrConflict
-	}
-	return nil
 }
 
-// SaveSkipped регистрирует событие, у которого на момент приёма нет привязки:
-// оно сразу попадает в processed, поэтому последующее появление чата не приведёт
-// к запоздалой доставке. Повтор с тем же payload остаётся идемпотентным.
-func (r *postgresRepository) SaveSkipped(ctx context.Context, e entity.InboxEvent) error {
-	exec := db.GetExecutor(ctx, r.pool)
-	tag, err := exec.Exec(ctx, `
-		INSERT INTO notifier.inbox (event_id, order_id, user_id, status, state, sequence)
-		VALUES ($1, $2, $3, $4, 'processed',
-			COALESCE(NULLIF($5::bigint, 0),
-				(SELECT COALESCE(MAX(sequence), 0) + 1 FROM notifier.inbox WHERE order_id = $2::varchar)))
-		ON CONFLICT (event_id) DO UPDATE
-		SET event_id = EXCLUDED.event_id
-		WHERE LOWER(notifier.inbox.order_id) = LOWER(EXCLUDED.order_id)
-		  AND LOWER(notifier.inbox.user_id) = LOWER(EXCLUDED.user_id)
-		  AND LOWER(notifier.inbox.status) = LOWER(EXCLUDED.status)
-		  AND (notifier.inbox.sequence = EXCLUDED.sequence OR NULLIF($5::bigint, 0) IS NULL)
-	`, e.EventID, e.OrderID, e.UserID, e.Status, e.Sequence)
-	if err != nil {
-		if isDuplicateSequence(err) {
-			return fmt.Errorf("%w: sequence already taken", entity.ErrConflict)
-		}
-		return fmt.Errorf("save inbox event: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return entity.ErrConflict
-	}
-	return nil
-}
-
-// Claim захватывает пакет задач и ставит lease. SKIP LOCKED позволяет нескольким
-// воркерам разбирать разные события без блокировок. Просроченный lease возвращается в работу.
+// handle: коммит offset ТОЛЬКО после успешного сохранения в inbox (или распознанного дубля).
 //
-// Порядок доставки: событие готово, только если все предыдущие sequence своего
-// заказа уже processed. Пропущенный номер «ждём», перепрыгнуть через него нельзя.
-// Условие correlated по order_id, поэтому заказы независимы: застрявший заказ A
-// не блокирует заказ B.
-func (r *postgresRepository) Claim(ctx context.Context, limit int) ([]entity.InboxEvent, error) {
-	exec := db.GetExecutor(ctx, r.pool)
-	rows, err := exec.Query(ctx, `
-		UPDATE notifier.inbox
-		SET state = 'in_progress',
-		    lease_until = NOW() + INTERVAL '30 seconds',
-		    attempts = attempts + 1,
-		    updated_at = NOW()
-		WHERE event_id IN (
-			SELECT i.event_id FROM notifier.inbox i
-			WHERE i.state <> 'processed'
-			  AND (i.lease_until IS NULL OR i.lease_until < NOW())
-			  AND i.sequence = (
-					SELECT count(*) FROM notifier.inbox p
-					WHERE p.order_id = i.order_id
-					  AND p.state = 'processed'
-					  AND p.sequence < i.sequence
-			  ) + 1
-			ORDER BY i.created_at
-			LIMIT $1
-			FOR UPDATE SKIP LOCKED
-		)
-		RETURNING event_id, order_id, user_id, status, lease_until, attempts, sequence
-	`, limit)
-	if err != nil {
-		return nil, fmt.Errorf("claim inbox events: %w", err)
+// traceparent читаем из headers. Если его нет или он повреждён — Extract просто
+// не добавит родительский span, и начнётся новый корневой трейс. Обработка
+// старого сообщения при этом не меняется.
+func (c *Consumer) handle(ctx context.Context, msg kafka.Message) {
+	var ev orderEvent
+	if err := json.Unmarshal(msg.Value, &ev); err != nil {
+		slog.WarnContext(ctx, "poison message, skip", "error", err, "offset", msg.Offset)
+		c.commit(ctx, msg)
+		return
 	}
-	defer rows.Close()
+	if err := entity.ValidateNotification(ev.EventID, ev.OrderID, ev.UserID, ev.Status); err != nil {
+		slog.WarnContext(ctx, "invalid message, skip", "error", err, "offset", msg.Offset)
+		c.commit(ctx, msg)
+		return
+	}
 
-	var events []entity.InboxEvent
-	for rows.Next() {
-		var e entity.InboxEvent
-		if err := rows.Scan(&e.EventID, &e.OrderID, &e.UserID, &e.Status, &e.LeaseUntil, &e.Attempts, &e.Sequence); err != nil {
-			return nil, fmt.Errorf("scan inbox event: %w", err)
+	ctx = otel.GetTextMapPropagator().Extract(ctx, obs.KafkaCarrier{Headers: &msg.Headers})
+	ctx, span := tracer.Start(ctx, opAccept, trace.WithAttributes(
+		attribute.String("order_id", ev.OrderID),
+		attribute.String("event_id", ev.EventID),
+		attribute.Int64("sequence", ev.Sequence),
+		attribute.String("status", ev.Status),
+	))
+	defer span.End()
+
+	for {
+		err := c.accept.AcceptOrderStatusChanged(ctx, ev.EventID, ev.OrderID, ev.UserID, ev.Status, ev.Sequence)
+		if err == nil || errors.Is(err, entity.ErrConflict) {
+			break // сохранено или распознан дубль/конфликт — коммитим
 		}
-		events = append(events, e)
+		if ctx.Err() != nil {
+			return
+		}
+		slog.WarnContext(ctx, "inbox save failed, retry",
+			"op", opAccept, "result", "error", "reason", "inbox_unavailable",
+			"event_id", ev.EventID, "order_id", ev.OrderID, "error", err)
+		time.Sleep(c.backoff)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("rows iteration error: %w", err)
-	}
-	return events, nil
+
+	span.SetAttributes(attribute.String("result", "ok"))
+	slog.InfoContext(ctx, "inbox accepted",
+		"op", opAccept, "result", "ok",
+		"event_id", ev.EventID, "order_id", ev.OrderID, "sequence", ev.Sequence)
+	c.commit(ctx, msg)
 }
 
-// MarkProcessed закрывает задачу. lease_until — fencing-токен.
-func (r *postgresRepository) MarkProcessed(ctx context.Context, eventID string, lease time.Time) error {
-	exec := db.GetExecutor(ctx, r.pool)
-	_, err := exec.Exec(ctx, `
-		UPDATE notifier.inbox
-		SET state = 'processed', lease_until = NULL, updated_at = NOW()
-		WHERE event_id = $1 AND lease_until = $2 AND state = 'in_progress'
-	`, eventID, lease)
-	return err
+func (c *Consumer) commit(ctx context.Context, msg kafka.Message) {
+	if err := c.reader.CommitMessages(ctx, msg); err != nil {
+		slog.WarnContext(ctx, "commit offset failed", "error", err)
+	}
 }
 
-// MarkRetry планирует повтор: возвращает задачу в pending с отложенным lease.
-func (r *postgresRepository) MarkRetry(ctx context.Context, eventID string, lease time.Time, backoffSec int, errMsg string) error {
-	exec := db.GetExecutor(ctx, r.pool)
-	_, err := exec.Exec(ctx, `
-		UPDATE notifier.inbox
-		SET state = 'pending',
-		    lease_until = NOW() + make_interval(secs => $2),
-		    last_error = $3,
-		    updated_at = NOW()
-		WHERE event_id = $1 AND lease_until = $4 AND state = 'in_progress'
-	`, eventID, backoffSec, errMsg, lease)
-	return err
-}
+func (c *Consumer) Close() error { return c.reader.Close() }
