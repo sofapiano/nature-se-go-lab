@@ -1,4 +1,6 @@
 # Общий env для Go-сервисов. REPLICA задаём отдельно каждому.
+# Имена сервисов взяты из базового docker-compose.yml:
+#   docker compose -f docker-compose.yml config --services
 x-obs-common: &obs-common
   OTLP_GRPC_ENDPOINT: jaeger:4317
   OTEL_SAMPLE_RATIO: "1.0"
@@ -9,11 +11,15 @@ services:
     environment:
       <<: *obs-common
       REPLICA: cart-1
+  cart-2:
+    environment:
+      <<: *obs-common
+      REPLICA: cart-2
   loms:
     environment:
       <<: *obs-common
-      REPLICA: loms
-  loms2:
+      REPLICA: loms-1
+  loms-2:
     environment:
       <<: *obs-common
       REPLICA: loms-2
@@ -21,6 +27,10 @@ services:
     environment:
       <<: *obs-common
       REPLICA: notifier-1
+  notifier-2:
+    environment:
+      <<: *obs-common
+      REPLICA: notifier-2
 
   jaeger:
     image: jaegertracing/all-in-one:1.62.0

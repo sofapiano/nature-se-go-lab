@@ -1,0 +1,19 @@
+gateway=http://localhost:8080 keycloak=http://localhost:8085 telegram=http://localhost:8094
+жду Keycloak ...
+  Keycloak готов
+жду Gateway ...
+  Gateway готов
+жду Симулятор Telegram ...
+  Симулятор Telegram готов
+1) сбой доставки для чата Алисы (41001)
+   заказ Алисы 01a2af91-3718-74f3-9da9-8e9d8de89b47 = ORDER_STATUS_PAID
+   попытки есть, доставок нет
+2) заказ Боба во время того же сбоя
+   Боб (01a2af91-3ffc-7d17-b7e5-75b411e8f255) получил awaiting_payment и paid
+3) восстановление доставки — без повторной оплаты
+4) порядок сообщений Алисы:
+   order_id=01a2af91-3718-74f3-9da9-8e9d8de89b47 user_id=01900000-0000-7000-8000-000000000101 status=awaiting_payment
+   order_id=01a2af91-3718-74f3-9da9-8e9d8de89b47 user_id=01900000-0000-7000-8000-000000000101 status=paid
+5) попытки vs реальные доставки (Алиса):
+   attempts=4 messages=2
+OK: order_id=01a2af91-3718-74f3-9da9-8e9d8de89b47 — сохрани его для расследования в Grafana и Jaeger

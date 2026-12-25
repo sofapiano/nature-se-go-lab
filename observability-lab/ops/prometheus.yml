@@ -1,14 +1,21 @@
 global:
   scrape_interval: 5s
+  evaluation_interval: 5s
 
 scrape_configs:
   - job_name: shop
+    # метрики приложения уже несут label service — не даём таргету его перебивать
+    honor_labels: true
     static_configs:
       - targets: ['cart:9100']
         labels: {service: cart, replica: cart-1}
+      - targets: ['cart-2:9100']
+        labels: {service: cart, replica: cart-2}
       - targets: ['loms:9100']
         labels: {service: loms, replica: loms-1}
       - targets: ['loms-2:9100']
         labels: {service: loms, replica: loms-2}
       - targets: ['notifier:9100']
         labels: {service: notifier, replica: notifier-1}
+      - targets: ['notifier-2:9100']
+        labels: {service: notifier, replica: notifier-2}
