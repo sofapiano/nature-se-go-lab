@@ -88,12 +88,6 @@ func Run(ctx context.Context, cfg config.Config) error {
 	transactor := db.NewTransactor(pool)
 	slog.Info("loms database initialized", slog.Bool("transactor", transactor != nil))
 
-	server := grpc.NewServer(
-		grpc.StatsHandler(obs.ServerStatsHandler()),
-		grpc.ChainUnaryInterceptor(auth.Unary(), validation),
-		grpc.ChainStreamInterceptor(auth.Stream()),
-	)
-
 	validation, err := interceptor.Validation()
 	if err != nil {
 		return fmt.Errorf("create validation interceptor: %w", err)
@@ -142,6 +136,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 	}
 
 	server := grpc.NewServer(
+		grpc.StatsHandler(obs.ServerStatsHandler()),
 		grpc.ChainUnaryInterceptor(auth.Unary(), validation),
 		grpc.ChainStreamInterceptor(auth.Stream()),
 	)

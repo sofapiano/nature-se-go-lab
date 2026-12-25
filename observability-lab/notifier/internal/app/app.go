@@ -34,11 +34,10 @@ const (
 	shutdownTimeout   = 10 * time.Second
 	telegramTimeout   = 5 * time.Second
 	inboxPollInterval = 500 * time.Millisecond
+	obsFlushTimeout = 5 * time.Second
 )
 
 func Run(ctx context.Context, cfg *config.Config) error {
-	const obsFlushTimeout = 5 * time.Second
-
 	// --- observability: логи, трейсы, метрики, внутренний HTTP ---
 	replica := cfg.Obs.Replica
 	if replica == "" {
@@ -88,12 +87,6 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	transactor := db.NewTransactor(pool)
 	slog.Info("notifier database initialized", slog.Bool("transactor", transactor != nil))
 
-	server := grpc.NewServer(
-		grpc.StatsHandler(obs.ServerStatsHandler()),
-		grpc.ChainUnaryInterceptor(authInt.Unary(), validation, notificationValidation),
-		grpc.ChainStreamInterceptor(authInt.Stream()),
-	)
-
 	validation, err := interceptor.Validation()
 	if err != nil {
 		return fmt.Errorf("create validation interceptor: %w", err)
@@ -123,9 +116,11 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	if err != nil {
 		return fmt.Errorf("create auth interceptor: %w", err)
 	}
+
 	server := grpc.NewServer(
+		grpc.StatsHandler(obs.ServerStatsHandler()),
 		grpc.ChainUnaryInterceptor(authInt.Unary(), validation, notificationValidation), // auth — первым
-		grpc.ChainStreamInterceptor(authInt.Stream()),                                   // не забудь stream: Health/Watch и стрим-ручки
+		grpc.ChainStreamInterceptor(authInt.Stream()),                                   // stream: Health/Watch и стрим-ручки
 	)
 	notifierpb.RegisterNotifierServer(server, ctrl)
 

@@ -113,18 +113,13 @@ func Run() error {
 		return fmt.Errorf("create token verifier: %w", err)
 	}
 
-	server := grpc.NewServer(
-		grpc.StatsHandler(obs.ServerStatsHandler()),
-		grpc.ChainUnaryInterceptor(auth.Unary()),
-		grpc.ChainStreamInterceptor(auth.Stream()),
-	)
-
 	auth, err := grpcauth.New(verifier, interceptor.Policy(), slog.Default())
 	if err != nil {
 		return fmt.Errorf("create auth interceptor: %w", err)
 	}
 
 	server := grpc.NewServer(
+		grpc.StatsHandler(obs.ServerStatsHandler()),
 		grpc.ChainUnaryInterceptor(auth.Unary()),
 		grpc.ChainStreamInterceptor(auth.Stream()),
 	)
