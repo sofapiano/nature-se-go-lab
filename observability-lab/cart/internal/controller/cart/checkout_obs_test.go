@@ -47,8 +47,6 @@ func (c *spanCapture) OnEnd(s sdktrace.ReadOnlySpan) {
 		switch a.Value.Type() {
 		case attribute.BOOL:
 			m[string(a.Key)] = strconv.FormatBool(a.Value.AsBool())
-		case attribute.INT:
-			m[string(a.Key)] = strconv.Itoa(a.Value.AsInt())
 		case attribute.INT64:
 			m[string(a.Key)] = strconv.FormatInt(a.Value.AsInt64(), 10)
 		case attribute.STRING:
@@ -61,6 +59,8 @@ func (c *spanCapture) OnEnd(s sdktrace.ReadOnlySpan) {
 }
 
 func (c *spanCapture) Shutdown(context.Context) error { return nil }
+
+func (c *spanCapture) ForceFlush(context.Context) error { return nil }
 
 func captureTracing(t *testing.T) *spanCapture {
 	t.Helper()
