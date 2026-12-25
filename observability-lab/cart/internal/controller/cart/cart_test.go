@@ -33,7 +33,7 @@ func newController(t *testing.T) (*Controller, *mocks.MockcartService) {
 	validator, err := protovalidate.New()
 	require.NoError(t, err)
 
-	return New(svc, validator), svc
+	return New(svc, validator, nil), svc
 }
 
 func authCtx() context.Context {

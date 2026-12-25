@@ -130,7 +130,7 @@ func Run() error {
 		grpc.ChainUnaryInterceptor(auth.Unary()),
 		grpc.ChainStreamInterceptor(auth.Stream()),
 	)
-	cartpb.RegisterCartServer(server, cart.New(svc, validator))
+	cartpb.RegisterCartServer(server, cart.New(svc, validator, metrics))
 
 	healthSrv := health.NewServer()
 	healthpb.RegisterHealthServer(server, healthSrv)

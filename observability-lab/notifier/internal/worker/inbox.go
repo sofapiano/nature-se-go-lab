@@ -16,7 +16,7 @@ import (
 
 const (
 	tracerName = "notifier/worker"
-	opDeliver  = "notifier.telegram.attempt"
+	opDeliver  = "notifier.telegram.send"
 
 	maxBackoffSec  = 60
 	backoffBaseSec = 1
@@ -96,7 +96,7 @@ func (w *InboxWorker) deliver(ctx context.Context, ev entity.InboxEvent) {
 		backoff := min(maxBackoffSec, backoffBaseSec*ev.Attempts)
 
 		span.SetStatus(codes.Error, "delivery failed")
-		span.SetAttributes(attribute.String("result", "error"))
+		span.SetAttributes(attribute.String("result", "error"), attribute.String("reason", "telegram_failed"))
 		slog.WarnContext(ctx, "telegram delivery failed, schedule retry",
 			"op", opDeliver, "result", "error", "reason", "telegram_failed",
 			"event_id", ev.EventID, "order_id", ev.OrderID, "sequence", ev.Sequence,

@@ -7,10 +7,21 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	otelcodes "go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/igoroutine-courses/microservices.ecommerce.loms/internal/db"
 	"github.com/igoroutine-courses/microservices.ecommerce.loms/internal/entity"
 )
+
+const (
+	tracerName = "loms/repository/stocks"
+	opReserve  = "loms.stocks.reserve"
+)
+
+var tracer = otel.Tracer(tracerName)
 
 type postgresRepository struct {
 	pool       *pgxpool.Pool
@@ -151,8 +162,14 @@ func (r *postgresRepository) Receive(ctx context.Context, receipt entity.StockRe
 }
 
 // Reserve списывает count по каждому SKU атомарно.
+// Короткий span «reserve» — чтобы резерв был виден в трейсе заказа.
 func (r *postgresRepository) Reserve(ctx context.Context, items []entity.Item) error {
-	return r.transactor.WithTx(ctx, func(txCtx context.Context) error {
+	ctx, span := tracer.Start(ctx, opReserve, trace.WithAttributes(
+		attribute.Int("items", len(items)),
+	))
+	defer span.End()
+
+	err := r.transactor.WithTx(ctx, func(txCtx context.Context) error {
 		exec := db.GetExecutor(txCtx, r.pool)
 
 		// Сначала проверяем все позиции с блокировкой
@@ -201,6 +218,13 @@ func (r *postgresRepository) Reserve(ctx context.Context, items []entity.Item) e
 
 		return nil
 	})
+	if err != nil {
+		span.SetStatus(otelcodes.Error, "reserve failed")
+		span.SetAttributes(attribute.String("result", "error"))
+		return err
+	}
+	span.SetAttributes(attribute.String("result", "ok"))
+	return nil
 }
 
 // Release возвращает ранее зарезервированное.
