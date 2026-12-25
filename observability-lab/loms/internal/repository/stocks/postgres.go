@@ -21,8 +21,6 @@ const (
 	opReserve  = "loms.stocks.reserve"
 )
 
-var tracer = otel.Tracer(tracerName)
-
 type postgresRepository struct {
 	pool       *pgxpool.Pool
 	transactor db.Transactor
@@ -164,7 +162,7 @@ func (r *postgresRepository) Receive(ctx context.Context, receipt entity.StockRe
 // Reserve списывает count по каждому SKU атомарно.
 // Короткий span «reserve» — чтобы резерв был виден в трейсе заказа.
 func (r *postgresRepository) Reserve(ctx context.Context, items []entity.Item) error {
-	ctx, span := tracer.Start(ctx, opReserve, trace.WithAttributes(
+	ctx, span := otel.Tracer(tracerName).Start(ctx, opReserve, trace.WithAttributes(
 		attribute.Int("items", len(items)),
 	))
 	defer span.End()

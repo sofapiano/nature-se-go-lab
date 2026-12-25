@@ -20,8 +20,6 @@ const (
 	opInsert   = "loms.outbox.insert"
 )
 
-var tracer = otel.Tracer(tracerName)
-
 type postgresRepository struct {
 	pool *pgxpool.Pool
 }
@@ -39,7 +37,7 @@ func NewPostgres(pool *pgxpool.Pool) *postgresRepository {
 // traceparent берётся из ctx и пишется в отдельную колонку: бизнес-payload
 // и ключ дедупликации остаются прежними.
 func (r *postgresRepository) Save(ctx context.Context, event entity.OutboxEvent) error {
-	ctx, span := tracer.Start(ctx, opInsert, trace.WithAttributes(
+	ctx, span := otel.Tracer(tracerName).Start(ctx, opInsert, trace.WithAttributes(
 		attribute.String("order_id", event.OrderID),
 		attribute.String("event_id", event.EventID),
 		attribute.String("status", event.Status),

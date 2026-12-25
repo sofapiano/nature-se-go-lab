@@ -28,8 +28,6 @@ const (
 	opPublish  = "loms.outbox.publish"
 )
 
-var tracer = otel.Tracer(tracerName)
-
 type outboxRepository interface {
 	FetchAndLock(ctx context.Context, limit int) ([]entity.OutboxEvent, error)
 	MarkSent(ctx context.Context, eventID string) error
@@ -93,7 +91,7 @@ func (w *OutboxWorker) processBatch(ctx context.Context) {
 // outbox.traceparent: так публикация становится частью трейса того запроса,
 // который создал событие. Пустой/битый контекст → новый корневой трейс.
 func (w *OutboxWorker) publish(ctx context.Context, ev entity.OutboxEvent) {
-	sendCtx, span := tracer.Start(obs.ContextWithTraceparent(ctx, ev.Traceparent), opPublish,
+	sendCtx, span := otel.Tracer(tracerName).Start(obs.ContextWithTraceparent(ctx, ev.Traceparent), opPublish,
 		trace.WithAttributes(
 			attribute.String("order_id", ev.OrderID),
 			attribute.String("event_id", ev.EventID),

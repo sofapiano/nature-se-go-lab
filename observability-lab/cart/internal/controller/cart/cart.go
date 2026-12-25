@@ -27,8 +27,6 @@ const (
 	opCheckout = "cart.checkout"
 )
 
-var tracer = otel.Tracer(tracerName)
-
 type Controller struct {
 	service   cartService
 	validator protovalidate.Validator
@@ -134,7 +132,7 @@ func (c *Controller) CheckoutCart(ctx context.Context, req *cartpb.CheckoutCartR
 	}
 
 	start := time.Now()
-	ctx, span := tracer.Start(ctx, opCheckout, trace.WithAttributes(
+	ctx, span := otel.Tracer(tracerName).Start(ctx, opCheckout, trace.WithAttributes(
 		attribute.String("request_id", req.GetRequestId()),
 	))
 	defer span.End()

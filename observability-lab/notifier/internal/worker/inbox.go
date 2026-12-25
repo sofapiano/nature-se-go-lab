@@ -22,8 +22,6 @@ const (
 	backoffBaseSec = 1
 )
 
-var tracer = otel.Tracer(tracerName)
-
 type inboxRepository interface {
 	Claim(ctx context.Context, limit int) ([]entity.InboxEvent, error)
 	MarkProcessed(ctx context.Context, eventID string, lease time.Time) error
@@ -78,7 +76,7 @@ func (w *InboxWorker) processBatch(ctx context.Context) {
 // inbox.traceparent, поэтому попытка видна в том же трейсе, что и checkout.
 // Во время инцидента попыток будет много — все они лягут в один трейс.
 func (w *InboxWorker) deliver(ctx context.Context, ev entity.InboxEvent) {
-	ctx, span := tracer.Start(obs.ContextWithTraceparent(ctx, ev.Traceparent), opDeliver,
+	ctx, span := otel.Tracer(tracerName).Start(obs.ContextWithTraceparent(ctx, ev.Traceparent), opDeliver,
 		trace.WithAttributes(
 			attribute.String("order_id", ev.OrderID),
 			attribute.String("event_id", ev.EventID),

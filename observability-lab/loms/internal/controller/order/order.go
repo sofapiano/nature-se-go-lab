@@ -30,8 +30,6 @@ const (
 	opCancel = "loms.order.cancel"
 )
 
-var tracer = otel.Tracer(tracerName)
-
 type Controller struct {
 	service orderService
 	metrics *obs.Metrics
@@ -50,7 +48,7 @@ func (c *Controller) CreateOrder(ctx context.Context, req *lomspb.CreateOrderReq
 	}
 
 	start := time.Now()
-	ctx, span := tracer.Start(ctx, opCreate, trace.WithAttributes(
+	ctx, span := otel.Tracer(tracerName).Start(ctx, opCreate, trace.WithAttributes(
 		attribute.String("request_id", req.GetRequestId()),
 	))
 	defer span.End()
@@ -110,7 +108,7 @@ func (c *Controller) PayOrder(ctx context.Context, req *lomspb.PayOrderRequest) 
 	}
 
 	start := time.Now()
-	ctx, span := tracer.Start(ctx, opPay, trace.WithAttributes(
+	ctx, span := otel.Tracer(tracerName).Start(ctx, opPay, trace.WithAttributes(
 		attribute.String("order_id", req.GetOrderId()),
 	))
 	defer span.End()
@@ -150,7 +148,7 @@ func (c *Controller) CancelOrder(ctx context.Context, req *lomspb.CancelOrderReq
 	}
 
 	start := time.Now()
-	ctx, span := tracer.Start(ctx, opCancel, trace.WithAttributes(
+	ctx, span := otel.Tracer(tracerName).Start(ctx, opCancel, trace.WithAttributes(
 		attribute.String("order_id", req.GetOrderId()),
 	))
 	defer span.End()
