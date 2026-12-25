@@ -1,0 +1,32 @@
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+positions:
+  filename: /tmp/positions.yaml
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+
+scrape_configs:
+  - job_name: shop
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 5s
+    relabel_configs:
+      # берём только контейнеры нашего проекта (запуск с -p shop-demo)
+      - source_labels: ['__meta_docker_container_label_com_docker_compose_project']
+        regex: 'shop-demo'
+        action: keep
+      - source_labels: ['__meta_docker_container_name']
+        regex: '/(.*)'
+        target_label: container
+    pipeline_stages:
+      # наши логи уже JSON: достаём service/replica/level как лейблы
+      - json:
+          expressions:
+            service: service
+            replica: replica
+            level: level
+      - labels:
+          service:
+          replica:
+          level:

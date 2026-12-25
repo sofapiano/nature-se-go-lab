@@ -18,6 +18,13 @@ type Config struct {
 		User     string `env:"POSTGRES_USER" envDefault:"ecommerce_user"`
 		Password string `env:"POSTGRES_PASSWORD" envDefault:"12345"`
 	}
+
+	Obs struct {
+		Port         string  `env:"OBS_PORT" envDefault:"9100"`
+		OTLPEndpoint string  `env:"OTLP_GRPC_ENDPOINT" envDefault:"jaeger:4317"`
+		Replica      string  `env:"REPLICA" envDefault:""`
+		SampleRatio  float64 `env:"OTEL_SAMPLE_RATIO" envDefault:"1.0"`
+	}
 }
 
 func New() (*Config, error) {

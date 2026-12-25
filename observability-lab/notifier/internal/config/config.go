@@ -27,6 +27,12 @@ type Config struct {
 		Audience string `env:"AUTH_AUDIENCE" envDefault:"ecommerce-api"`
 		JWKSURL  string `env:"AUTH_JWKS_URL" envDefault:"http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs"`
 	}
+	Obs struct {
+		Port         string  `env:"OBS_PORT" envDefault:"9100"`
+		OTLPEndpoint string  `env:"OTLP_GRPC_ENDPOINT" envDefault:"jaeger:4317"`
+		Replica      string  `env:"REPLICA" envDefault:""`
+		SampleRatio  float64 `env:"OTEL_SAMPLE_RATIO" envDefault:"1.0"`
+	}
 }
 
 func New() (*Config, error) {

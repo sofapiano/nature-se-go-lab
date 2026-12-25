@@ -38,6 +38,13 @@ type (
 			Brokers            []string `env:"KAFKA_BROKERS" envDefault:"localhost:9092"`
 			NotificationsTopic string   `env:"KAFKA_NOTIFICATIONS_TOPIC" envDefault:"order_status_notifications"`
 		}
+
+		Obs struct {
+			Port         string  `env:"OBS_PORT" envDefault:"9100"`
+			OTLPEndpoint string  `env:"OTLP_GRPC_ENDPOINT" envDefault:"jaeger:4317"`
+			Replica      string  `env:"REPLICA" envDefault:""`
+			SampleRatio  float64 `env:"OTEL_SAMPLE_RATIO" envDefault:"1.0"`
+		}
 	}
 )
 

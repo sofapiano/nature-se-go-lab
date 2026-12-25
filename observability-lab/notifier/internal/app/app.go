@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"time"
 
 	"google.golang.org/grpc"
@@ -26,6 +27,7 @@ import (
 	"github.com/igoroutine-courses/microservices.ecommerce.pkg/authn"
 	"github.com/igoroutine-courses/microservices.ecommerce.pkg/authn/grpcauth"
 	notifierpb "github.com/igoroutine-courses/microservices.ecommerce.pkg/generated/notifier/api/v1"
+	"github.com/igoroutine-courses/microservices.ecommerce.pkg/obs"
 )
 
 const (
@@ -35,6 +37,38 @@ const (
 )
 
 func Run(ctx context.Context, cfg *config.Config) error {
+	const obsFlushTimeout = 5 * time.Second
+
+	// --- observability: логи, трейсы, метрики, внутренний HTTP ---
+	replica := cfg.Obs.Replica
+	if replica == "" {
+		replica, _ = os.Hostname()
+	}
+	slog.SetDefault(obs.NewLogger(obs.LoggerConfig{Service: "notifier", Replica: replica}))
+
+	traceShutdown, err := obs.InitTrace(ctx, obs.TraceConfig{
+		Service:      "notifier",
+		Replica:      replica,
+		OTLPEndpoint: cfg.Obs.OTLPEndpoint,
+		Insecure:     true,
+		Ratio:        cfg.Obs.SampleRatio,
+	})
+	if err != nil {
+		return fmt.Errorf("init trace: %w", err)
+	}
+	// Flush при остановке: без него последние спаны не улетят в Jaeger.
+	defer func() {
+		fctx, cancel := context.WithTimeout(context.Background(), obsFlushTimeout)
+		defer cancel()
+		_ = traceShutdown(fctx)
+	}()
+
+	metrics := obs.NewMetrics("notifier")
+	obsSrv := obs.NewServer(":"+cfg.Obs.Port, metrics)
+	if err := obsSrv.Start(); err != nil {
+		return fmt.Errorf("obs server: %w", err)
+	}
+	defer func() { _ = obsSrv.Shutdown(context.Background()) }()
 	pool, err := db.NewPool(ctx, db.Config{
 		DSN: fmt.Sprintf("postgres://%s:%s@%s/%s?sslmode=disable",
 			cfg.PG.User, cfg.PG.Password, net.JoinHostPort(cfg.PG.Host, cfg.PG.Port), cfg.PG.DB),
@@ -53,6 +87,12 @@ func Run(ctx context.Context, cfg *config.Config) error {
 
 	transactor := db.NewTransactor(pool)
 	slog.Info("notifier database initialized", slog.Bool("transactor", transactor != nil))
+
+	server := grpc.NewServer(
+		grpc.StatsHandler(obs.ServerStatsHandler()),
+		grpc.ChainUnaryInterceptor(authInt.Unary(), validation, notificationValidation),
+		grpc.ChainStreamInterceptor(authInt.Stream()),
+	)
 
 	validation, err := interceptor.Validation()
 	if err != nil {

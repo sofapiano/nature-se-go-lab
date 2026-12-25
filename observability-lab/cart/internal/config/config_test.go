@@ -44,3 +44,31 @@ func TestNew_FromEnv(t *testing.T) {
 	require.Equal(t, "9100", cfg.GRPC.Port)
 	require.Equal(t, "loms:9999", cfg.Clients.LOMSGrpcAddr)
 }
+
+func TestNew_ObsDefaults(t *testing.T) {
+	unsetEnv(t, "OBS_PORT")
+	unsetEnv(t, "OTLP_GRPC_ENDPOINT")
+	unsetEnv(t, "REPLICA")
+	unsetEnv(t, "OTEL_SAMPLE_RATIO")
+
+	cfg, err := config.New()
+	require.NoError(t, err)
+	require.Equal(t, "9100", cfg.Obs.Port)
+	require.Equal(t, "jaeger:4317", cfg.Obs.OTLPEndpoint)
+	require.Empty(t, cfg.Obs.Replica)
+	require.InDelta(t, 1.0, cfg.Obs.SampleRatio, 1e-9)
+}
+
+func TestNew_ObsFromEnv(t *testing.T) {
+	t.Setenv("OBS_PORT", "9101")
+	t.Setenv("OTLP_GRPC_ENDPOINT", "tempo:4317")
+	t.Setenv("REPLICA", "cart-7")
+	t.Setenv("OTEL_SAMPLE_RATIO", "0.05")
+
+	cfg, err := config.New()
+	require.NoError(t, err)
+	require.Equal(t, "9101", cfg.Obs.Port)
+	require.Equal(t, "tempo:4317", cfg.Obs.OTLPEndpoint)
+	require.Equal(t, "cart-7", cfg.Obs.Replica)
+	require.InDelta(t, 0.05, cfg.Obs.SampleRatio, 1e-9)
+}

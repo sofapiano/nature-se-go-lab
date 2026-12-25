@@ -13,6 +13,7 @@ import (
 	lomspb "github.com/igoroutine-courses/microservices.ecommerce.pkg/generated/loms/api/loms/v1"
 	product "github.com/igoroutine-courses/microservices.ecommerce.pkg/generated/loms/api/product/v1"
 	stocks "github.com/igoroutine-courses/microservices.ecommerce.pkg/generated/loms/api/stocks/v1"
+	"github.com/igoroutine-courses/microservices.ecommerce.pkg/obs"
 )
 
 type Client struct {
@@ -25,6 +26,7 @@ func Dial(address string) (*grpc.ClientConn, error) {
 	return grpc.NewClient(address,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithChainUnaryInterceptor(propagateToken),
+		grpc.WithStatsHandler(obs.ClientStatsHandler()),
 	)
 }
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"os"
 	"time"
 
 	"google.golang.org/grpc"
@@ -31,11 +32,44 @@ import (
 	lomspb "github.com/igoroutine-courses/microservices.ecommerce.pkg/generated/loms/api/loms/v1"
 	productpb "github.com/igoroutine-courses/microservices.ecommerce.pkg/generated/loms/api/product/v1"
 	stockspb "github.com/igoroutine-courses/microservices.ecommerce.pkg/generated/loms/api/stocks/v1"
+	"github.com/igoroutine-courses/microservices.ecommerce.pkg/obs"
 )
 
 const shutdownTimeout = 10 * time.Second
 
 func Run(ctx context.Context, cfg config.Config) error {
+	const obsFlushTimeout = 5 * time.Second
+
+	// --- observability: логи, трейсы, метрики, внутренний HTTP ---
+	replica := cfg.Obs.Replica
+	if replica == "" {
+		replica, _ = os.Hostname()
+	}
+	slog.SetDefault(obs.NewLogger(obs.LoggerConfig{Service: "loms", Replica: replica}))
+
+	traceShutdown, err := obs.InitTrace(ctx, obs.TraceConfig{
+		Service:      "loms",
+		Replica:      replica,
+		OTLPEndpoint: cfg.Obs.OTLPEndpoint,
+		Insecure:     true,
+		Ratio:        cfg.Obs.SampleRatio,
+	})
+	if err != nil {
+		return fmt.Errorf("init trace: %w", err)
+	}
+	// Flush при остановке: без него последние спаны не улетят в Jaeger.
+	defer func() {
+		fctx, cancel := context.WithTimeout(context.Background(), obsFlushTimeout)
+		defer cancel()
+		_ = traceShutdown(fctx)
+	}()
+
+	metrics := obs.NewMetrics("loms")
+	obsSrv := obs.NewServer(":"+cfg.Obs.Port, metrics)
+	if err := obsSrv.Start(); err != nil {
+		return fmt.Errorf("obs server: %w", err)
+	}
+	defer func() { _ = obsSrv.Shutdown(context.Background()) }()
 	pool, err := db.NewPool(ctx, db.Config{
 		DSN:             fmt.Sprintf("postgres://%s:%s@%s/%s?sslmode=disable", cfg.PG.User, cfg.PG.Password, net.JoinHostPort(cfg.PG.Host, cfg.PG.Port), cfg.PG.DB),
 		MaxConns:        10,
@@ -53,6 +87,12 @@ func Run(ctx context.Context, cfg config.Config) error {
 
 	transactor := db.NewTransactor(pool)
 	slog.Info("loms database initialized", slog.Bool("transactor", transactor != nil))
+
+	server := grpc.NewServer(
+		grpc.StatsHandler(obs.ServerStatsHandler()),
+		grpc.ChainUnaryInterceptor(auth.Unary(), validation),
+		grpc.ChainStreamInterceptor(auth.Stream()),
+	)
 
 	validation, err := interceptor.Validation()
 	if err != nil {

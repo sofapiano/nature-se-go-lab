@@ -28,6 +28,7 @@ import (
 	"github.com/igoroutine-courses/microservices.ecommerce.pkg/authn"
 	"github.com/igoroutine-courses/microservices.ecommerce.pkg/authn/grpcauth"
 	cartpb "github.com/igoroutine-courses/microservices.ecommerce.pkg/generated/cart/api/cart/v1"
+	"github.com/igoroutine-courses/microservices.ecommerce.pkg/obs"
 )
 
 func Run() error {
@@ -38,6 +39,39 @@ func Run() error {
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
+
+	const obsFlushTimeout = 5 * time.Second
+
+	// --- observability: логи, трейсы, метрики, внутренний HTTP ---
+	replica := cfg.Obs.Replica
+	if replica == "" {
+		replica, _ = os.Hostname()
+	}
+	slog.SetDefault(obs.NewLogger(obs.LoggerConfig{Service: "cart", Replica: replica}))
+
+	traceShutdown, err := obs.InitTrace(ctx, obs.TraceConfig{
+		Service:      "cart",
+		Replica:      replica,
+		OTLPEndpoint: cfg.Obs.OTLPEndpoint,
+		Insecure:     true,
+		Ratio:        cfg.Obs.SampleRatio,
+	})
+	if err != nil {
+		return fmt.Errorf("init trace: %w", err)
+	}
+	// Flush при остановке: без него последние спаны не улетят в Jaeger.
+	defer func() {
+		fctx, cancel := context.WithTimeout(context.Background(), obsFlushTimeout)
+		defer cancel()
+		_ = traceShutdown(fctx)
+	}()
+
+	metrics := obs.NewMetrics("cart")
+	obsSrv := obs.NewServer(":"+cfg.Obs.Port, metrics)
+	if err := obsSrv.Start(); err != nil {
+		return fmt.Errorf("obs server: %w", err)
+	}
+	defer func() { _ = obsSrv.Shutdown(context.Background()) }()
 
 	pool, err := db.NewPool(ctx, db.Config{
 		DSN: fmt.Sprintf("postgres://%s:%s@%s/%s?sslmode=disable",
@@ -78,6 +112,12 @@ func Run() error {
 	if err != nil {
 		return fmt.Errorf("create token verifier: %w", err)
 	}
+
+	server := grpc.NewServer(
+		grpc.StatsHandler(obs.ServerStatsHandler()),
+		grpc.ChainUnaryInterceptor(auth.Unary()),
+		grpc.ChainStreamInterceptor(auth.Stream()),
+	)
 
 	auth, err := grpcauth.New(verifier, interceptor.Policy(), slog.Default())
 	if err != nil {

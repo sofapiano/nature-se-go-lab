@@ -8,6 +8,7 @@ import (
 
 	"github.com/igoroutine-courses/microservices.ecommerce.loms/internal/entity"
 	billingpb "github.com/igoroutine-courses/microservices.ecommerce.pkg/generated/billing/api/billing/v1"
+	"github.com/igoroutine-courses/microservices.ecommerce.pkg/obs"
 )
 
 // Client — тонкая обёртка над сгенерированным stub: маппинг proto → entity,
@@ -17,7 +18,10 @@ type Client struct {
 }
 
 func Dial(address string) (*grpc.ClientConn, error) {
-	return grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	return grpc.NewClient(address,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithStatsHandler(obs.ClientStatsHandler()),
+	)
 }
 
 func New(conn *grpc.ClientConn) *Client {

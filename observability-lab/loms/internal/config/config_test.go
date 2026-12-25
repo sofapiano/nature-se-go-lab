@@ -34,3 +34,35 @@ func TestLoadKafkaFromEnv(t *testing.T) {
 		t.Errorf("Kafka.NotificationsTopic = %q, want custom_topic", cfg.Kafka.NotificationsTopic)
 	}
 }
+
+func TestLoadObsDefaults(t *testing.T) {
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.Obs.Port != "9100" {
+		t.Errorf("Obs.Port = %q, want 9100", cfg.Obs.Port)
+	}
+	if cfg.Obs.OTLPEndpoint != "jaeger:4317" {
+		t.Errorf("Obs.OTLPEndpoint = %q, want jaeger:4317", cfg.Obs.OTLPEndpoint)
+	}
+	if cfg.Obs.SampleRatio != 1.0 {
+		t.Errorf("Obs.SampleRatio = %v, want 1.0", cfg.Obs.SampleRatio)
+	}
+}
+
+func TestLoadObsFromEnv(t *testing.T) {
+	t.Setenv("OBS_PORT", "9102")
+	t.Setenv("OTLP_GRPC_ENDPOINT", "tempo:4317")
+	t.Setenv("REPLICA", "loms-9")
+	t.Setenv("OTEL_SAMPLE_RATIO", "0.1")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.Obs.Port != "9102" || cfg.Obs.OTLPEndpoint != "tempo:4317" ||
+		cfg.Obs.Replica != "loms-9" || cfg.Obs.SampleRatio != 0.1 {
+		t.Errorf("Obs from env = %+v", cfg.Obs)
+	}
+}
