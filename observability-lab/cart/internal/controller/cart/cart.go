@@ -18,8 +18,8 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/igoroutine-courses/microservices.ecommerce.cart/internal/entity"
-	"github.com/igoroutine-courses/microservices.ecommerce.pkg/obs"
 	cartpb "github.com/igoroutine-courses/microservices.ecommerce.pkg/generated/cart/api/cart/v1"
+	"github.com/igoroutine-courses/microservices.ecommerce.pkg/obs"
 )
 
 const (

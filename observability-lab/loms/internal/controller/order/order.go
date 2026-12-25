@@ -18,8 +18,8 @@ import (
 
 	"github.com/igoroutine-courses/microservices.ecommerce.loms/internal/controller/converter"
 	"github.com/igoroutine-courses/microservices.ecommerce.loms/internal/entity"
-	"github.com/igoroutine-courses/microservices.ecommerce.pkg/obs"
 	lomspb "github.com/igoroutine-courses/microservices.ecommerce.pkg/generated/loms/api/loms/v1"
+	"github.com/igoroutine-courses/microservices.ecommerce.pkg/obs"
 )
 
 const (

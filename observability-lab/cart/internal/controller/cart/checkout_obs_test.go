@@ -22,8 +22,8 @@ import (
 	. "github.com/igoroutine-courses/microservices.ecommerce.cart/internal/controller/cart"
 	mocks "github.com/igoroutine-courses/microservices.ecommerce.cart/internal/controller/cart/mocks"
 	"github.com/igoroutine-courses/microservices.ecommerce.cart/internal/entity"
-	"github.com/igoroutine-courses/microservices.ecommerce.pkg/obs"
 	cartpb "github.com/igoroutine-courses/microservices.ecommerce.pkg/generated/cart/api/cart/v1"
+	"github.com/igoroutine-courses/microservices.ecommerce.pkg/obs"
 )
 
 // capturedSpan — минимально достаточное представление завершённого span'а.
@@ -159,4 +159,3 @@ func TestCheckout_GRPCErrorCarriesReason(t *testing.T) {
 	require.Equal(t, "grpc_unavailable", span.attrs["reason"])
 	require.InDelta(t, 1.0, testutil.ToFloat64(metrics.OpTotal.WithLabelValues("cart", "cart.checkout", "error", "grpc_unavailable")), 0.0)
 }
-
