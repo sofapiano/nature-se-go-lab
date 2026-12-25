@@ -16,8 +16,6 @@ import (
 
 const tracerName = "notifier/telegram"
 
-var tracer = otel.Tracer(tracerName)
-
 type httpClient interface {
 	Do(*http.Request) (*http.Response, error)
 }
@@ -51,7 +49,7 @@ type sendResponse struct {
 // В телеметрию НЕ попадают: полный URL (в нём токен бота), тело сообщения,
 // заголовки запроса. Только имя операции, статус-код и chat_id тестового чата.
 func (c *Client) Send(ctx context.Context, chatID, text string) (err error) {
-	ctx, span := tracer.Start(ctx, "telegram.sendMessage",
+	ctx, span := otel.Tracer(tracerName).Start(ctx, "telegram.sendMessage",
 		trace.WithSpanKind(trace.SpanKindClient),
 		trace.WithAttributes(
 			attribute.String("peer.service", "telegram"),

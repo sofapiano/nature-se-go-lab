@@ -31,8 +31,6 @@ const (
 	opAccept   = "notifier.inbox.accept"
 )
 
-var tracer = otel.Tracer(tracerName)
-
 type messageReader interface {
 	FetchMessage(ctx context.Context) (kafka.Message, error)
 	CommitMessages(ctx context.Context, msgs ...kafka.Message) error
@@ -100,7 +98,7 @@ func (c *Consumer) handle(ctx context.Context, msg kafka.Message) {
 	}
 
 	ctx = otel.GetTextMapPropagator().Extract(ctx, obs.KafkaCarrier{Headers: &msg.Headers})
-	ctx, span := tracer.Start(ctx, opAccept, trace.WithAttributes(
+	ctx, span := otel.Tracer(tracerName).Start(ctx, opAccept, trace.WithAttributes(
 		attribute.String("order_id", ev.OrderID),
 		attribute.String("event_id", ev.EventID),
 		attribute.Int64("sequence", ev.Sequence),
