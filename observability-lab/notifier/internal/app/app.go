@@ -36,6 +36,7 @@ const (
 	telegramTimeout   = 5 * time.Second
 	inboxPollInterval = 500 * time.Millisecond
 	obsFlushTimeout   = 5 * time.Second
+	obsGaugeInterval  = 5 * time.Second
 )
 
 func Run(ctx context.Context, cfg *config.Config) error {
@@ -106,7 +107,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 
 	repo := binding.NewPostgres(pool)
 	inboxRepo := inboxrepo.NewPostgres(pool)
-	svc := notificationusecase.New(telegramClient, repo, inboxRepo)
+	svc := notificationusecase.New(newMeasuredTelegram(telegramClient, metrics), repo, inboxRepo)
 	intake := newNotificationIntake(svc, repo, inboxRepo)
 	ctrl := notificationcontroller.New(intake)
 
@@ -148,6 +149,9 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	// Фоновый воркер доставки: забирает задачи из inbox и шлёт в Telegram.
 	inboxWorker := worker.NewInboxWorker(inboxRepo, svc, inboxPollInterval, 10)
 	go inboxWorker.Start(ctx)
+
+	// Saturation: сколько сообщений ещё не доставлено.
+	go obs.SampleGauge(ctx, metrics.InboxPending, obsGaugeInterval, inboxRepo.PendingCount)
 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- server.Serve(listener) }()

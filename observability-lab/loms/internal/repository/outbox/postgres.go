@@ -114,3 +114,21 @@ func (r *postgresRepository) MarkFailed(ctx context.Context, eventID, errMsg str
 	`, eventID, errMsg)
 	return err
 }
+
+// OldestPendingAge — возраст самой старой неопубликованной записи outbox, в секундах.
+// Это сигнал Saturation: если он растёт, публикации отстают от бизнес-операций,
+// и «sent» в базе ещё не значит «улетело в Kafka». Пустой outbox даёт 0, не ошибку.
+func (r *postgresRepository) OldestPendingAge(ctx context.Context) (float64, error) {
+	exec := db.GetExecutor(ctx, r.pool)
+
+	var age float64
+	err := exec.QueryRow(ctx, `
+		SELECT COALESCE(EXTRACT(EPOCH FROM (NOW() - MIN(created_at))), 0)::float8
+		FROM loms.outbox
+		WHERE status_sent = 'pending'
+	`).Scan(&age)
+	if err != nil {
+		return 0, fmt.Errorf("outbox oldest pending age: %w", err)
+	}
+	return age, nil
+}

@@ -168,3 +168,19 @@ func (r *postgresRepository) MarkRetry(ctx context.Context, eventID string, leas
 	`, eventID, backoffSec, errMsg, lease)
 	return err
 }
+
+// PendingCount — сколько сообщений ещё не доставлено (state <> 'processed').
+// Сигнал Saturation для доставки: во время инцидента у Алисы он растёт,
+// а после восстановления возвращается к нулю.
+func (r *postgresRepository) PendingCount(ctx context.Context) (float64, error) {
+	exec := db.GetExecutor(ctx, r.pool)
+
+	var pending float64
+	err := exec.QueryRow(ctx, `
+		SELECT count(*)::float8 FROM notifier.inbox WHERE state <> 'processed'
+	`).Scan(&pending)
+	if err != nil {
+		return 0, fmt.Errorf("inbox pending count: %w", err)
+	}
+	return pending, nil
+}

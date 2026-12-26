@@ -36,9 +36,10 @@ import (
 )
 
 const (
-	serviceName     = "loms"
-	shutdownTimeout = 10 * time.Second
-	obsFlushTimeout = 5 * time.Second
+	serviceName      = "loms"
+	shutdownTimeout  = 10 * time.Second
+	obsFlushTimeout  = 5 * time.Second
+	obsGaugeInterval = 5 * time.Second
 )
 
 func Run(ctx context.Context, cfg config.Config) error {
@@ -174,10 +175,14 @@ func Run(ctx context.Context, cfg config.Config) error {
 		fetchPeriod = 2 * time.Second
 	}
 
+	measuredPublisher := newMeasuredSender(publisher, metrics)
 	for range workers {
-		outboxWorker := worker.NewOutboxWorker(outboxRepo, publisher, fetchPeriod, batchSize)
+		outboxWorker := worker.NewOutboxWorker(outboxRepo, measuredPublisher, fetchPeriod, batchSize)
 		go outboxWorker.Start(ctx)
 	}
+
+	// Saturation: возраст самой старой неопубликованной записи outbox.
+	go obs.SampleGauge(ctx, metrics.OutboxLag, obsGaugeInterval, outboxRepo.OldestPendingAge)
 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- server.Serve(listener) }()
