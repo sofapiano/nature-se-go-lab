@@ -1,0 +1,28 @@
+File: cart
+Build ID: 70288aefe556b74f3fd6bbd992100b3b293086a6
+Type: cpu
+Time: 2026-12-26 04:33:23 MSK
+Duration: 30s, Total samples = 970ms ( 3.23%)
+Showing nodes accounting for 580ms, 59.79% of 970ms total
+Showing top 20 nodes out of 391
+      flat  flat%   sum%        cum   cum%
+     240ms 24.74% 24.74%      240ms 24.74%  internal/runtime/syscall/linux.Syscall6
+     130ms 13.40% 38.14%      130ms 13.40%  runtime.futex
+      20ms  2.06% 40.21%       20ms  2.06%  crypto/internal/fips140/bigmod.addMulVVW2048
+      20ms  2.06% 42.27%       20ms  2.06%  runtime.(*randomEnum).next
+      20ms  2.06% 44.33%       20ms  2.06%  runtime.memclrNoHeapPointers
+      10ms  1.03% 45.36%       10ms  1.03%  encoding/binary.bigEndian.Uint16
+      10ms  1.03% 46.39%       10ms  1.03%  encoding/json/jsontext.(*decodeBuffer).needMore (inline)
+      10ms  1.03% 47.42%       20ms  2.06%  github.com/igoroutine-courses/microservices.ecommerce.cart/internal/adapter/loms/grpc.(*Client).GetProduct
+      10ms  1.03% 48.45%       80ms  8.25%  github.com/igoroutine-courses/microservices.ecommerce.pkg/authn/grpcauth.(*Interceptor).authorize
+      10ms  1.03% 49.48%       10ms  1.03%  github.com/jackc/pgx/v5/pgconn.combineFieldDescriptionsAndResultFormats
+      10ms  1.03% 50.52%       10ms  1.03%  github.com/jackc/pgx/v5/pgproto3.(*Bind).Encode
+      10ms  1.03% 51.55%       10ms  1.03%  github.com/jackc/pgx/v5/pgproto3.(*BindComplete).Decode
+      10ms  1.03% 52.58%       10ms  1.03%  go.opentelemetry.io/otel/sdk/trace.(*randomIDGenerator).NewSpanID
+      10ms  1.03% 53.61%       10ms  1.03%  go.opentelemetry.io/otel/sdk/trace.(*recordingSpan).SetAttributes
+      10ms  1.03% 54.64%       30ms  3.09%  golang.org/x/net/http2/hpack.(*Decoder).parseFieldIndexed
+      10ms  1.03% 55.67%       10ms  1.03%  golang.org/x/net/http2/hpack.huffmanDecode
+      10ms  1.03% 56.70%       10ms  1.03%  google.golang.org/grpc/encoding/proto.(*codecV2).Unmarshal
+      10ms  1.03% 57.73%       10ms  1.03%  google.golang.org/grpc/internal/metadata.hasNotPrintable (inline)
+      10ms  1.03% 58.76%       10ms  1.03%  google.golang.org/grpc/internal/transport.(*controlBuffer).get
+      10ms  1.03% 59.79%      140ms 14.43%  google.golang.org/grpc/internal/transport.(*framer).readFrame
