@@ -69,8 +69,10 @@ func loadOrderDetails(ctx context.Context, exec db.Executor, o *entity.Order) er
 	}
 
 	pRows, err := exec.Query(ctx, `
-		SELECT payment_id, external_id, amount_minor, currency, status, antifraud_risk_score, antifraud_model_version, antifraud_decline_reason
+		SELECT payment_id, external_id, amount_minor, currency, status,
+			antifraud_risk_score, antifraud_model_version, antifraud_decline_reason
 		FROM loms.payments WHERE order_id = $1
+		ORDER BY external_id ASC
 	`, orderID)
 	if err != nil {
 		return fmt.Errorf("get payments: %w", err)
